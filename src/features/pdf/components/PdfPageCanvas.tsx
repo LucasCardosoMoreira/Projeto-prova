@@ -1,18 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import type { AnnotationStroke, AnnotationTool } from "@/types/domain";
-
-type PdfDocument = {
-  getPage: (pageNumber: number) => Promise<{
-    getViewport: (options: { scale: number }) => { width: number; height: number };
-    render: (options: {
-      canvas: HTMLCanvasElement;
-      canvasContext: CanvasRenderingContext2D;
-      viewport: { width: number; height: number };
-    }) => { promise: Promise<unknown>; cancel: () => void };
-  }>;
-};
 
 export function PdfPageCanvas({
   pdf,
@@ -24,7 +14,7 @@ export function PdfPageCanvas({
   strokes,
   onStrokesChange
 }: {
-  pdf: PdfDocument;
+  pdf: PDFDocumentProxy;
   pageNumber: number;
   zoom: number;
   tool: AnnotationTool;
@@ -42,7 +32,7 @@ export function PdfPageCanvas({
 
   useEffect(() => {
     let cancelled = false;
-    let renderTask: { promise: Promise<unknown>; cancel: () => void } | null = null;
+    let renderTask: RenderTask | null = null;
 
     async function renderPage() {
       const canvas = pdfCanvasRef.current;

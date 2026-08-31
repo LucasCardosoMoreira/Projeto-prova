@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import { ArrowLeft, CheckCircle2, FileUp, Maximize2, Minimize2, Pause, Save, Timer, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnnotationToolbar } from "@/features/pdf/components/AnnotationToolbar";
@@ -20,36 +21,11 @@ import {
 import type { AnnotationStroke, AnnotationTool, AnswerOption } from "@/types/domain";
 import { flushSyncQueue } from "@/features/offline/sync-queue";
 
-type PdfDocument = {
-  numPages: number;
-  getPage: (pageNumber: number) => Promise<{
-    getViewport: (options: { scale: number }) => { width: number; height: number };
-    render: (options: {
-      canvas: HTMLCanvasElement;
-      canvasContext: CanvasRenderingContext2D;
-      viewport: { width: number; height: number };
-    }) => { promise: Promise<unknown>; cancel: () => void };
-  }>;
-  destroy?: () => Promise<void>;
-};
-
-type PdfLoadingTask = {
-  promise: Promise<PdfDocument>;
-  destroy: () => Promise<void>;
-};
-
-type PdfJsModule = {
-  GlobalWorkerOptions: {
-    workerSrc: string;
-  };
-  getDocument: (options: { url: string }) => PdfLoadingTask;
-};
-
 export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; attemptId: string }) {
   const router = useRouter();
   const [bundle, setBundle] = useState<AttemptBundle | null>(null);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
-  const [pdf, setPdf] = useState<PdfDocument | null>(null);
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [loading, setLoading] = useState(true);
   const [tool, setTool] = useState<AnnotationTool>("pen");
   const [color, setColor] = useState("#dc2626");
@@ -123,12 +99,12 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
 
   useEffect(() => {
     if (!objectUrl) return;
-    const url = objectUrl;
+    const url: string = objectUrl;
     let cancelled = false;
-    let loadingTask: PdfLoadingTask | null = null;
+    let loadingTask: PDFDocumentLoadingTask | null = null;
 
     async function openPdf() {
-      const pdfjs = (await import("pdfjs-dist")) as unknown as PdfJsModule;
+      const pdfjs = await import("pdfjs-dist");
       pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
       loadingTask = pdfjs.getDocument({ url });
       const document = await loadingTask.promise;

@@ -214,9 +214,19 @@ class ProvaLabDatabase extends Dexie {
 
 export const provalabDb = new ProvaLabDatabase();
 
+async function runOfflineTransaction(tables: unknown[], scope: () => Promise<void>) {
+  // Dexie supports arrays of tables at runtime; its overloads only type a limited table count.
+  const transaction = provalabDb.transaction as unknown as (
+    mode: "rw",
+    tableList: unknown[],
+    transactionScope: () => Promise<void>
+  ) => Promise<void>;
+
+  await transaction("rw", tables, scope);
+}
+
 export async function clearOfflineHistory() {
-  await provalabDb.transaction(
-    "rw",
+  await runOfflineTransaction(
     [
       provalabDb.exams,
       provalabDb.examFiles,
@@ -363,8 +373,7 @@ export async function createOfflineExam(input: {
     syncStatus: "queued"
   };
 
-  await provalabDb.transaction(
-    "rw",
+  await runOfflineTransaction(
     [
       provalabDb.exams,
       provalabDb.examFiles,
@@ -621,8 +630,7 @@ export async function finishAttempt(examId: string, attemptId: string) {
       syncStatus: "queued" as const
     }));
 
-  await provalabDb.transaction(
-    "rw",
+  await runOfflineTransaction(
     [
       provalabDb.results,
       provalabDb.questionResults,
