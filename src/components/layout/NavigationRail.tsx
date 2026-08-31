@@ -25,6 +25,14 @@ const items = [
   { href: "/help", label: "Ajuda", icon: CircleHelp }
 ] as const;
 
+function isActiveNavigationItem(pathname: string, href: (typeof items)[number]["href"]) {
+  if (href === "/exams") {
+    return pathname === "/exams" || (pathname.startsWith("/exams/") && !pathname.startsWith("/exams/new"));
+  }
+
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 export function NavigationRail() {
   const pathname = usePathname();
 
@@ -36,7 +44,7 @@ export function NavigationRail() {
       <nav className="flex flex-1 flex-col items-center gap-2 px-2 py-5" aria-label="Navegação principal">
         {items.map((item) => {
           const Icon = item.icon;
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const active = isActiveNavigationItem(pathname, item.href);
 
           return (
             <Link
