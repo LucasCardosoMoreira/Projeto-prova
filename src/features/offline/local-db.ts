@@ -214,6 +214,44 @@ class ProvaLabDatabase extends Dexie {
 
 export const provalabDb = new ProvaLabDatabase();
 
+export async function clearOfflineHistory() {
+  await provalabDb.transaction(
+    "rw",
+    [
+      provalabDb.exams,
+      provalabDb.examFiles,
+      provalabDb.examVersions,
+      provalabDb.answerKeys,
+      provalabDb.answerKeyItems,
+      provalabDb.attempts,
+      provalabDb.answers,
+      provalabDb.annotations,
+      provalabDb.results,
+      provalabDb.questionResults,
+      provalabDb.errorNotebookItems,
+      provalabDb.questionAnalyses,
+      provalabDb.syncQueue
+    ],
+    async () => {
+      await Promise.all([
+        provalabDb.exams.clear(),
+        provalabDb.examFiles.clear(),
+        provalabDb.examVersions.clear(),
+        provalabDb.answerKeys.clear(),
+        provalabDb.answerKeyItems.clear(),
+        provalabDb.attempts.clear(),
+        provalabDb.answers.clear(),
+        provalabDb.annotations.clear(),
+        provalabDb.results.clear(),
+        provalabDb.questionResults.clear(),
+        provalabDb.errorNotebookItems.clear(),
+        provalabDb.questionAnalyses.clear(),
+        provalabDb.syncQueue.clear()
+      ]);
+    }
+  );
+}
+
 export async function createOfflineExam(input: {
   examFile: File;
   answerKeyFile: File;
