@@ -216,7 +216,7 @@ export const provalabDb = new ProvaLabDatabase();
 
 async function runOfflineTransaction(tables: unknown[], scope: () => Promise<void>) {
   // Dexie supports arrays of tables at runtime; its overloads only type a limited table count.
-  const transaction = provalabDb.transaction as unknown as (
+  const transaction = provalabDb.transaction.bind(provalabDb) as unknown as (
     mode: "rw",
     tableList: unknown[],
     transactionScope: () => Promise<void>
