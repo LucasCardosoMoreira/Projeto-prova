@@ -6,6 +6,7 @@ import { ArrowRight, BarChart3, BookOpen, CircleAlert, Play, UploadCloud } from 
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
+import { DeleteExamButton } from "@/features/exams/components/DeleteExamButton";
 import { loadLocalExamSummaries, type ExamSummary } from "@/features/offline/local-db";
 import { flushSyncQueue } from "@/features/offline/sync-queue";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -44,6 +45,10 @@ export function DashboardHome() {
     ],
     [summaries]
   );
+
+  const removeSummary = (examId: string) => {
+    setSummaries((current) => current.filter((summary) => summary.exam.id !== examId));
+  };
 
   return (
     <div className="mx-auto max-w-[1480px] space-y-8">
@@ -113,6 +118,7 @@ export function DashboardHome() {
                         <ProgressBar value={(summary.answeredCount / summary.exam.questionCount) * 100} className="mt-3" />
                       </div>
                       <span className="text-sm font-semibold text-slate-600">{summary.answeredCount}/{summary.exam.questionCount}</span>
+                      <DeleteExamButton examId={summary.exam.id} examTitle={summary.exam.title} onDeleted={removeSummary} />
                     </div>
                   </Card>
                 ))}

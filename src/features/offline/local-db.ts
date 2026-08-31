@@ -262,6 +262,61 @@ export async function clearOfflineHistory() {
   );
 }
 
+export async function deleteOfflineExam(examId: string) {
+  const exam = await provalabDb.exams.get(examId);
+  if (!exam) return;
+
+  const staleQueueIds = (await provalabDb.syncQueue.toArray())
+    .filter((item) => {
+      const payload = item.payload as { examId?: string; result?: { examId?: string } };
+      return item.entityId === examId || payload.examId === examId || payload.result?.examId === examId;
+    })
+    .map((item) => item.id);
+  const now = new Date().toISOString();
+
+  await runOfflineTransaction(
+    [
+      provalabDb.exams,
+      provalabDb.examFiles,
+      provalabDb.examVersions,
+      provalabDb.answerKeys,
+      provalabDb.answerKeyItems,
+      provalabDb.attempts,
+      provalabDb.answers,
+      provalabDb.annotations,
+      provalabDb.results,
+      provalabDb.questionResults,
+      provalabDb.errorNotebookItems,
+      provalabDb.questionAnalyses,
+      provalabDb.syncQueue
+    ],
+    async () => {
+      await Promise.all([
+        provalabDb.exams.delete(examId),
+        provalabDb.examFiles.where("examId").equals(examId).delete(),
+        provalabDb.examVersions.where("examId").equals(examId).delete(),
+        provalabDb.answerKeys.where("examId").equals(examId).delete(),
+        provalabDb.answerKeyItems.where("examId").equals(examId).delete(),
+        provalabDb.attempts.where("examId").equals(examId).delete(),
+        provalabDb.answers.where("examId").equals(examId).delete(),
+        provalabDb.annotations.where("examId").equals(examId).delete(),
+        provalabDb.results.where("examId").equals(examId).delete(),
+        provalabDb.questionResults.where("examId").equals(examId).delete(),
+        provalabDb.errorNotebookItems.where("examId").equals(examId).delete(),
+        provalabDb.questionAnalyses.where("examId").equals(examId).delete(),
+        provalabDb.syncQueue.bulkDelete(staleQueueIds)
+      ]);
+
+      await queueSync("exam", exam.id, {
+        ...exam,
+        deletedAt: now,
+        updatedAt: now,
+        syncStatus: "queued"
+      });
+    }
+  );
+}
+
 export async function createOfflineExam(input: {
   examFile: File;
   answerKeyFile: File;

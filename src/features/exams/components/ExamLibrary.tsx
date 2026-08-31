@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
+import { DeleteExamButton } from "@/features/exams/components/DeleteExamButton";
 import { loadLocalExamSummaries, type ExamSummary } from "@/features/offline/local-db";
 
 export function ExamLibrary() {
@@ -28,6 +29,10 @@ export function ExamLibrary() {
         .includes(normalized)
     );
   }, [query, summaries]);
+
+  const removeSummary = (examId: string) => {
+    setSummaries((current) => current.filter((summary) => summary.exam.id !== examId));
+  };
 
   return (
     <div className="mx-auto max-w-[1480px] space-y-8">
@@ -83,6 +88,7 @@ export function ExamLibrary() {
                     <ButtonLink href={`/exams/${summary.exam.id}/attempt/${summary.attempt.id}`} icon={<ArrowRight size={19} />}>Continuar</ButtonLink>
                   </>
                 ) : null}
+                <DeleteExamButton examId={summary.exam.id} examTitle={summary.exam.title} onDeleted={removeSummary} />
               </div>
             </div>
           </Card>
