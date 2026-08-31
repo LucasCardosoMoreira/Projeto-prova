@@ -13,6 +13,13 @@ Registro cronológico de todas as implementações e correções realizadas pelo
 - A etapa de importação do gabarito passou a ser protegida: confirma o vínculo sem mostrar alternativas ou pedir revisão manual.
 - O armazenamento offline foi atualizado para a versão 4, incluindo análises de questões; a importação também envia o texto mapeado para `exam_questions` no Supabase.
 
+## [Codex] — 2026-08-31 — consenso Gemini + Grok
+
+- Criado `src/services/ai/grok-provider.ts`, adapter server-side para a API xAI compatível com OpenAI.
+- A rota de análise agora executa Gemini e Grok de forma independente quando ambos estão configurados e retorna um único consenso.
+- Respostas coincidentes entre provedores são aproveitadas; uma resposta encontrada apenas por um provedor preenche a lacuna; divergências ficam como `unknown` e o pipeline preserva a extração direta do PDF.
+- `XAI_API_KEY` e `XAI_MODEL` foram documentadas como variáveis exclusivamente server-side. A API xAI é opcional e depende dos créditos/acesso da conta; Gemini continua sendo a opção gratuita quando disponível.
+
 ### 🆕 Criados
 
 #### `src/features/processing/pdf-extractor.ts`

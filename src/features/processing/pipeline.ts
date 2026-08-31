@@ -31,6 +31,22 @@ export interface ProcessedExamPipelineResult {
   stepLogs: string[];
 }
 
+function mergeAiAnswerKeyWithPdfFallback(
+  extractedItems: AnswerKeyItem[],
+  aiItems: AnswerKeyItem[] | null | undefined
+): AnswerKeyItem[] {
+  if (!aiItems?.length) return extractedItems;
+
+  const aiByQuestion = new Map(aiItems.map((item) => [item.questionNumber, item]));
+  return extractedItems.map((localItem) => {
+    const aiItem = aiByQuestion.get(localItem.questionNumber);
+    if (!aiItem || aiItem.status === "unknown") return localItem;
+    if (localItem.status === "unknown") return { ...localItem, ...aiItem, id: localItem.id, answerKeyId: localItem.answerKeyId };
+    if (localItem.status === aiItem.status && localItem.correctAnswer === aiItem.correctAnswer) return localItem;
+    return localItem;
+  });
+}
+
 /**
  * Pipeline completo de processamento real dos PDFs de prova e gabarito.
  * Extrai o texto nativo com PDF.js e identifica metadados, bancas, questões e respostas.
@@ -114,7 +130,7 @@ export async function processExamFiles(
     createdAt: now
   }));
 
-  // Se o backend tiver IA (Gemini) configurada, tenta refinar os metadados e o gabarito
+  // Se houver provedores configurados, aplica o consenso sem substituir evidência do PDF.
   try {
     const aiResponse = await fetch("/api/ai/analyze-exam", {
       method: "POST",
@@ -165,7 +181,9 @@ export async function processExamFiles(
         });
         if (classifications.size > 0) {
           onProgress?.("classifying_questions", 96, "IA classificou os conteúdos das questões");
-          stepLogs.push(`IA (Gemini): ${classifications.size} questões classificadas por disciplina e assunto`);
+          const completedProviders = (aiData.providers ?? []).filter((provider: { status: string }) => provider.status === "completed");
+          const providerNames = completedProviders.map((provider: { name: string }) => provider.name === "grok" ? "Grok" : "Gemini").join(" e ");
+          stepLogs.push(`IA (${providerNames || "consenso"}): ${classifications.size} questões classificadas por disciplina e assunto`);
         }
         onProgress?.("completed", 100, "Processamento com IA concluído!");
 
@@ -175,7 +193,7 @@ export async function processExamFiles(
             ...(aiData.metadata ?? {}),
             questionCount: aiData.metadata?.questionCount || detection.metadata.questionCount
           },
-          answerKeyItems: aiData.answerKeyItems && aiData.answerKeyItems.length > 0 ? aiData.answerKeyItems : extractedKey.items,
+          answerKeyItems: mergeAiAnswerKeyWithPdfFallback(extractedKey.items, aiData.answerKeyItems),
           detection,
           extractedKey,
           questionAnalyses,

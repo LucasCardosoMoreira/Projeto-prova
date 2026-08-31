@@ -134,6 +134,7 @@ Foram criadas suítes de testes unitários com Vitest:
 ## ## Continuação pelo Codex — análise sem spoiler
 
 - O pipeline agora separa os enunciados por número e página, envia apenas o texto necessário ao Gemini e salva a classificação localmente para o relatório.
+- O Codex adicionou o Grok/xAI como segunda análise opcional. A rota server-side compara Gemini e Grok: concordâncias têm prioridade, uma descoberta preenche a ausência da outra e conflito de gabarito não substitui a evidência extraída do PDF.
 - O PDF do gabarito é estruturado e vinculado automaticamente, mas as alternativas não aparecem mais no fluxo de importação.
 - O relatório agrupa acertos por disciplina e lista os assuntos identificados.
 - O PDF da prova e o PDF oficial do gabarito ainda são necessários quando o gabarito não estiver embutido no mesmo arquivo: não é seguro inventar respostas oficiais a partir apenas do caderno de questões.

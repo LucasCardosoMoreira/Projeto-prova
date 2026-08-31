@@ -1,5 +1,20 @@
 import type { AnswerKeyItem, ExamMetadataDraft } from "@/types/domain";
 
+export type AIProviderName = "gemini" | "grok";
+
+export interface QuestionClassification {
+  questionNumber: number;
+  discipline: string;
+  topic: string | null;
+  subtopic: string | null;
+  confidence: number;
+}
+
+export interface ConfiguredAIProvider {
+  name: AIProviderName;
+  provider: AIProvider;
+}
+
 export interface AIProvider {
   identifyExamMetadata(input: { text: string; fileName: string }): Promise<ExamMetadataDraft>;
   detectExamVersions(input: { text: string }): Promise<Array<{ name: string; code: string; confidence: number }>>;
@@ -10,15 +25,7 @@ export interface AIProvider {
     subtopic: string | null;
     confidence: number;
   }>;
-  classifyQuestionsBatch(input: { questions: Array<{ number: number; text: string }> }): Promise<
-    Array<{
-      questionNumber: number;
-      discipline: string;
-      topic: string | null;
-      subtopic: string | null;
-      confidence: number;
-    }>
-  >;
+  classifyQuestionsBatch(input: { questions: Array<{ number: number; text: string }> }): Promise<QuestionClassification[]>;
   generateQuestionExplanation(input: {
     questionText: string;
     correctAnswer: string;
@@ -27,17 +34,30 @@ export interface AIProvider {
 }
 
 export function getConfiguredAIProvider(): AIProvider | null {
-  const provider = process.env.AI_PROVIDER?.toLowerCase();
-  const key = process.env.AI_API_KEY;
-  const model = process.env.AI_MODEL || "gemini-2.5-flash";
+  return getConfiguredAIProviders()[0]?.provider ?? null;
+}
 
-  if (!provider || !key) return null;
+export function getConfiguredAIProviders(): ConfiguredAIProvider[] {
+  const configured: ConfiguredAIProvider[] = [];
+  const legacyProvider = process.env.AI_PROVIDER?.toLowerCase();
+  const geminiKey = process.env.GEMINI_API_KEY ||
+    (legacyProvider === "gemini" || legacyProvider === "google" ? process.env.AI_API_KEY : undefined);
 
-  if (provider === "gemini" || provider === "google") {
-    // Import dinâmico ou classe direta
+  if (geminiKey) {
     const { GeminiProvider } = require("./gemini-provider");
-    return new GeminiProvider(key, model);
+    configured.push({
+      name: "gemini",
+      provider: new GeminiProvider(geminiKey, process.env.GEMINI_MODEL || process.env.AI_MODEL || "gemini-2.5-flash")
+    });
   }
 
-  throw new Error(`Provedor de IA "${provider}" não é suportado no momento. Use "gemini".`);
+  if (process.env.XAI_API_KEY) {
+    const { GrokProvider } = require("./grok-provider");
+    configured.push({
+      name: "grok",
+      provider: new GrokProvider(process.env.XAI_API_KEY, process.env.XAI_MODEL || "grok-4.6")
+    });
+  }
+
+  return configured;
 }

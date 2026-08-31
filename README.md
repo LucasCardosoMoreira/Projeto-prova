@@ -39,6 +39,8 @@ NEXT_PUBLIC_APP_URL=
 AI_PROVIDER=
 AI_API_KEY=
 AI_MODEL=
+XAI_API_KEY=
+XAI_MODEL=
 ```
 
 `SUPABASE_SERVICE_ROLE_KEY` existe apenas para rotinas server-side futuras. Nunca exponha essa chave no cliente.
@@ -121,11 +123,11 @@ Antes de continuar o desenvolvimento, leia os três documentos abaixo **nesta or
 
 ---
 
-## 🤖 Provedor de IA Gratuito
+## 🤖 Análise por IA
 
-O projeto suporta o **Google Gemini Free Tier** para análise automática de PDFs de provas e gabaritos.
+O projeto usa o **Gemini** para análise automática de PDFs e pode consultar o **Grok (xAI)** como uma segunda fonte. As duas análises são comparadas no servidor: dados coincidentes recebem maior confiança, dados encontrados por apenas uma IA preenchem lacunas e divergências de gabarito ficam protegidas pelo extrator do PDF.
 
-Ative adicionando ao `.env.local`:
+Ative o Gemini adicionando ao `.env.local`:
 
 ```env
 AI_PROVIDER=gemini
@@ -133,4 +135,11 @@ AI_API_KEY=sua_chave_aqui  # Obtenha grátis em: https://aistudio.google.com/app
 AI_MODEL=gemini-2.5-flash
 ```
 
-> Sem IA configurada, o parser local (PDF.js + Regex) assume automaticamente. Não há nenhuma dependência bloqueante.
+Para acrescentar o Grok, mantenha a chave apenas no ambiente do servidor:
+
+```env
+XAI_API_KEY=sua_chave_xai
+XAI_MODEL=grok-4.6
+```
+
+O Gemini pode ter acesso gratuito pelo Google AI Studio. A API xAI é cobrada por uso conforme a conta e os créditos disponíveis; o Grok é opcional e o sistema continua com Gemini e o parser local quando ele não estiver configurado. Sem IA configurada, o parser local (PDF.js + Regex) assume automaticamente.

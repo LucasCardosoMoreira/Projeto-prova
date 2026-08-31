@@ -15,7 +15,7 @@
 | Banco Local | Dexie IndexedDB (offline-first, v3) |
 | Banco Remoto | Supabase Postgres com RLS |
 | Sincronização | Fila local → Supabase Storage/Postgres |
-| IA | Google Gemini Free Tier (opcional, variável de ambiente) |
+| IA | Gemini + Grok/xAI opcional, com consenso server-side |
 | Testes | Vitest |
 
 ---
@@ -25,7 +25,7 @@
 ```
 src/
 ├── app/                              # Rotas Next.js App Router
-│   ├── api/ai/analyze-exam/          # API Route para o Gemini (server-side)
+│   ├── api/ai/analyze-exam/          # API Route de consenso Gemini + Grok (server-side)
 │   ├── boards/                       # Painel de Bancas
 │   ├── error-notebook/               # Caderno de Erros
 │   ├── exams/[examId]/
@@ -58,8 +58,10 @@ src/
 │       └── scoring.ts                # Motor de correção determinístico (SEM IA)
 ├── services/
 │   └── ai/
-│       ├── types.ts                  # Interface AIProvider + factory
-│       └── gemini-provider.ts        # Adapter Google Gemini Free Tier
+│       ├── types.ts                  # Interface AIProvider + registro dos provedores
+│       ├── gemini-provider.ts        # Adapter Google Gemini
+│       ├── grok-provider.ts          # Adapter Grok/xAI
+│       └── consensus.ts              # Regras determinísticas de consenso
 └── types/domain.ts                   # Todas as tipagens do domínio
 ```
 
@@ -85,6 +87,10 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 AI_PROVIDER=gemini
 AI_API_KEY=AIzaSy...
 AI_MODEL=gemini-2.5-flash
+
+# Grok/xAI (opcional, segunda análise)
+XAI_API_KEY=xai-...
+XAI_MODEL=grok-4.6
 ```
 
 > Sem as variáveis de IA, o sistema funciona 100% com o parser local (PDF.js + Regex). As variáveis de IA só acrescentam precisão — não bloqueiam nada.
@@ -132,7 +138,7 @@ AI_MODEL=gemini-2.5-flash
 | Workspace de resolução (PDF real) | ✅ Pronta |
 | Escrita com toque/dedo e stylus | ✅ Corrigida |
 | Identificação automática de PDFs | ✅ Pronta |
-| Integração com Gemini (Free Tier) | ✅ Pronta |
+| Consenso Gemini + Grok/xAI | ✅ Implementado; Grok aguarda chave xAI |
 | Motor de correção determinístico | ✅ Pronto |
 | Gabarito extraído automaticamente | ✅ Pronto |
 | Revisão no PDF com rabiscos | ✅ Pronta |
@@ -157,8 +163,8 @@ Arquivos a criar/modificar:
 - `src/features/pdf/services/pdf-export.ts` (novo — usar `pdf-lib`)
 - `src/app/exams/[examId]/attempt/[attemptId]/export/route.ts` (nova rota)
 
-### 2. Ativação da IA em produção
-Defina `AI_PROVIDER=gemini`, `AI_API_KEY` e `AI_MODEL=gemini-2.5-flash` nas variáveis de ambiente da Vercel. Sem a chave, a prova e o gabarito continuam vinculados automaticamente, mas o relatório não recebe disciplina e assunto pela IA.
+### 2. Ativação da segunda IA em produção
+O Gemini já pode ser configurado por `AI_PROVIDER=gemini`, `AI_API_KEY` e `AI_MODEL=gemini-2.5-flash`. Para habilitar a segunda análise, defina `XAI_API_KEY` e, opcionalmente, `XAI_MODEL=grok-4.6` na Vercel. A xAI cobra a API por uso ou créditos da conta; sem essa chave, o Gemini e o parser local continuam funcionando.
 
 ---
 
