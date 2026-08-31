@@ -25,13 +25,14 @@ export function scoreAttempt(
 ): ScoreSummary {
   const answerByQuestion = new Map(answers.map((answer) => [answer.questionNumber, answer]));
   const orderedKeys = [...answerKeyItems].sort((a, b) => a.questionNumber - b.questionNumber);
+  const gradableKeys = orderedKeys.filter((key) => key.status !== "unknown");
 
   let correctCount = 0;
   let incorrectCount = 0;
   let blankCount = 0;
   let cancelledCount = 0;
 
-  const questionResults = orderedKeys.map((key) => {
+  const questionResults = gradableKeys.map((key) => {
     const userAnswer = normalizeAnswer(answerByQuestion.get(key.questionNumber)?.selectedAnswer ?? null);
     const correctAnswer = normalizeAnswer(key.correctAnswer);
 
@@ -72,7 +73,7 @@ export function scoreAttempt(
   });
 
   const denominator =
-    orderedKeys.length -
+    gradableKeys.length -
     (policy.cancelledMode === "exclude_from_denominator" ? cancelledCount : 0);
 
   return {

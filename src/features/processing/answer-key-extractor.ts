@@ -18,48 +18,44 @@ export function extractAnswerKeyFromPdf(
 ): ExtractedAnswerKey {
   const text = answerKeyDoc.fullText;
 
-  // Mapa de questão -> resposta encontrada
   const answers = new Map<number, { answer: AnswerOption | null; status: "valid" | "cancelled" | "changed" }>();
+  const maxQuestionNumber = Math.max(expectedQuestionCount, 240);
+  const addAnswer = (rawQuestion: string, rawAnswer: string) => {
+    const questionNumber = Number(rawQuestion);
+    const parsed = parseAnswer(rawAnswer);
+
+    if (!parsed || questionNumber < 1 || questionNumber > maxQuestionNumber) return;
+    if (!answers.has(questionNumber) || parsed.status === "cancelled") {
+      answers.set(questionNumber, parsed);
+    }
+  };
 
   // 1. Procurar padrões tabulares e textuais:
   // "01 - A", "1. C", "01. C", "1 C", "1: A", "01: B"
   // "01 - ANULADA", "01 - ANULADO", "1 - NULA", "1 - *"
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
   for (const line of lines) {
-    // Regex para padrão com hífen, ponto, dois pontos ou espaço:
-    // Ex: "01 - A", "1 . B", "12 : C", "05 D", "QUESTAO 1 - A", "Q1: C"
     const matches = Array.from(
-      line.matchAll(/(?:QUEST[ÃA]O\s+|Q\s*)?(\d{1,3})\s*[\.\:\-\–\s]\s*([A-Ea-e]|ANULAD[AO]|NUL[AO]|CANCELAD[AO]|\*|X|\#)\b/gi)
+      line.matchAll(/(?:QUEST[ÃA]O\s*|Q\s*)?0?(\d{1,3})\s*(?:[\.\:\-\–\—\)]+\s*|\s+)(A|B|C|D|E|V|F|CERTO|ERRADO|VERDADEIRO|FALSO|ANULAD[AO]?|NUL[AO]?|CANCELAD[AO]?|\*|X|\#)\b/gi)
     );
 
     for (const match of matches) {
-      const num = Number(match[1]);
-      const rawAns = match[2].trim().toUpperCase();
-
-      if (num > 0 && num <= Math.max(expectedQuestionCount, 240)) {
-        if (/ANULAD|NUL|CANCELAD|\*|X|\#/i.test(rawAns)) {
-          answers.set(num, { answer: null, status: "cancelled" });
-        } else if (["A", "B", "C", "D", "E"].includes(rawAns)) {
-          answers.set(num, { answer: rawAns as AnswerOption, status: "valid" });
-        }
-      }
+      addAnswer(match[1], match[2]);
     }
   }
 
-  // 2. Se a abordagem por linha não pegou tudo (ex: tabela compacta "1 A 2 B 3 C 4 D ...")
-  if (answers.size < expectedQuestionCount * 0.5) {
-    const compactMatches = Array.from(
-      text.matchAll(/\b(\d{1,3})\s+([A-E])\b/g)
-    );
+  // 2. Tabelas em duas linhas: "1 2 3 4" seguida de "A B C D".
+  for (let index = 0; index < lines.length; index++) {
+    const numbers = numberRow(lines[index]);
+    if (numbers.length < 2) continue;
 
-    for (const match of compactMatches) {
-      const num = Number(match[1]);
-      const ans = match[2].toUpperCase();
+    for (let answerLine = index + 1; answerLine <= Math.min(index + 3, lines.length - 1); answerLine++) {
+      const values = answerRow(lines[answerLine]);
+      if (values.length < 2 || Math.abs(numbers.length - values.length) > 1) continue;
 
-      if (num > 0 && num <= expectedQuestionCount && !answers.has(num)) {
-        answers.set(num, { answer: ans as AnswerOption, status: "valid" });
-      }
+      numbers.slice(0, values.length).forEach((questionNumber, answerIndex) => addAnswer(questionNumber, values[answerIndex]));
+      break;
     }
   }
 
@@ -101,4 +97,26 @@ export function extractAnswerKeyFromPdf(
     confidence,
     versionsDetected: ["Tipo A", "Tipo B", "Tipo C", "Tipo D"]
   };
+}
+
+function parseAnswer(rawValue: string): { answer: AnswerOption | null; status: "valid" | "cancelled" | "changed" } | null {
+  const value = rawValue.trim().toUpperCase();
+  if (/ANULAD|NUL|CANCELAD|\*|X|\#/.test(value)) return { answer: null, status: "cancelled" };
+  if (value === "CERTO") return { answer: "C", status: "valid" };
+  if (value === "ERRADO") return { answer: "E", status: "valid" };
+  if (value === "VERDADEIRO") return { answer: "V", status: "valid" };
+  if (value === "FALSO") return { answer: "F", status: "valid" };
+  if (["A", "B", "C", "D", "E", "V", "F"].includes(value)) return { answer: value as AnswerOption, status: "valid" };
+  return null;
+}
+
+function numberRow(line: string) {
+  if (/[A-ZÀ-Ú]/i.test(line.replace(/\b\d{1,3}\b/g, ""))) return [];
+  return line.match(/\b\d{1,3}\b/g) ?? [];
+}
+
+function answerRow(line: string) {
+  const values = Array.from(line.matchAll(/\b(A|B|C|D|E|V|F|CERTO|ERRADO|VERDADEIRO|FALSO|ANULAD[AO]?|NUL[AO]?|CANCELAD[AO]?)\b/gi))
+    .map((match) => match[1]);
+  return values.filter((value) => Boolean(parseAnswer(value)));
 }

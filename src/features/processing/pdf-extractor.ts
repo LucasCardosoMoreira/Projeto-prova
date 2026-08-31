@@ -18,7 +18,7 @@ type PdfJsModule = {
       numPages: number;
       getPage: (pageNum: number) => Promise<{
         getTextContent: () => Promise<{
-          items: Array<{ str?: string }>;
+          items: Array<{ str?: string; transform?: number[] }>;
         }>;
       }>;
       destroy?: () => Promise<void>;
@@ -47,11 +47,20 @@ export async function extractPdfText(file: File, maxPages = 120): Promise<Extrac
     try {
       const page = await doc.getPage(pageNum);
       const content = await page.getTextContent();
-      const pageText = content.items
-        .map((item) => item.str || "")
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim();
+      const rows = new Map<number, Array<{ x: number; text: string }>>();
+      content.items.forEach((item, index) => {
+        const text = item.str?.replace(/\s+/g, " ").trim();
+        if (!text) return;
+
+        const x = item.transform?.[4] ?? index;
+        const y = Math.round(item.transform?.[5] ?? -index);
+        rows.set(y, [...(rows.get(y) ?? []), { x, text }]);
+      });
+
+      const pageText = [...rows.entries()]
+        .sort(([a], [b]) => b - a)
+        .map(([, row]) => row.sort((a, b) => a.x - b.x).map((item) => item.text).join(" "))
+        .join("\n");
 
       pages.push({
         pageNumber: pageNum,

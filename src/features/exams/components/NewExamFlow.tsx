@@ -48,6 +48,7 @@ export function NewExamFlow() {
       (item) => item.status !== "unknown" && (item.status === "cancelled" || Boolean(item.correctAnswer))
     );
   }, [answerKeyItems]);
+  const hasAnswerKeyItems = answerKeyItems.length > 0;
 
   function selectFile(slot: FileSlot, file: File | null) {
     setMessage(null);
@@ -140,8 +141,8 @@ export function NewExamFlow() {
   async function finishImport() {
     if (!examFile || !answerKeyFile || !metadata) return;
 
-    if (!answerKeyReady) {
-      setMessage("O PDF do gabarito não permitiu vincular todas as respostas automaticamente.");
+    if (!hasAnswerKeyItems) {
+      setMessage("Não foi possível estruturar o gabarito deste PDF.");
       return;
     }
 
@@ -439,7 +440,7 @@ export function NewExamFlow() {
 
             <div className="mt-6 grid gap-3 sm:grid-cols-3">
               <Summary label="Questões mapeadas" value={String(metadata.questionCount)} />
-              <Summary label="Gabarito vinculado" value={answerKeyReady ? "Sim" : "Incompleto"} />
+              <Summary label="Gabarito vinculado" value={answerKeyReady ? "Completo" : "Parcial"} />
               <Summary
                 label="Conteúdos pela IA"
                 value={String(pipelineResult?.questionAnalyses.filter((item) => item.discipline).length ?? 0)}
@@ -472,7 +473,7 @@ export function NewExamFlow() {
             </Button>
             <Button
               onClick={finishImport}
-              disabled={pending || !answerKeyReady}
+              disabled={pending || !hasAnswerKeyItems}
               icon={pending ? <Loader2 className="animate-spin" size={19} /> : <ArrowRight size={19} />}
             >
               {pending ? "Protegendo gabarito..." : "Iniciar Resolução"}
