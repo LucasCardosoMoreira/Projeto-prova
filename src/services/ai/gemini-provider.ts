@@ -1,0 +1,221 @@
+import type { AnswerKeyItem, ExamMetadataDraft } from "@/types/domain";
+import type { AIProvider } from "./types";
+
+interface GeminiResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{
+        text?: string;
+      }>;
+    };
+  }>;
+  error?: {
+    message?: string;
+    code?: number;
+  };
+}
+
+export class GeminiProvider implements AIProvider {
+  private apiKey: string;
+  private model: string;
+  private baseUrl: string;
+
+  constructor(apiKey: string, model = "gemini-2.5-flash") {
+    this.apiKey = apiKey;
+    this.model = model || "gemini-2.5-flash";
+    this.baseUrl = "https://generativelanguage.googleapis.com/v1beta/models";
+  }
+
+  private async callGemini(prompt: string, jsonSchema?: boolean): Promise<string> {
+    const url = `${this.baseUrl}/${this.model}:generateContent?key=${this.apiKey}`;
+
+    const body: Record<string, unknown> = {
+      contents: [
+        {
+          parts: [{ text: prompt }]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 8192
+      }
+    };
+
+    if (jsonSchema) {
+      (body.generationConfig as Record<string, unknown>).responseMimeType = "application/json";
+    }
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Gemini API error (${response.status}): ${errText}`);
+    }
+
+    const data: GeminiResponse = await response.json();
+    const candidateText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+
+    if (!candidateText) {
+      throw new Error("Gemini não retornou nenhum texto de resposta.");
+    }
+
+    return candidateText;
+  }
+
+  async identifyExamMetadata(input: { text: string; fileName: string }): Promise<ExamMetadataDraft> {
+    const prompt = `Você é um assistente especialista em concursos públicos brasileiros.
+Analise o texto extraído da prova de concurso público e o nome do arquivo "${input.fileName}".
+Identifique e retorne estritamente um JSON com a seguinte estrutura:
+
+{
+  "title": "Título legível da prova (Ex: IFG - 2024 - Técnico de TI)",
+  "organization": "Nome do órgão (Ex: IFG, Polícia Federal, TJ-SP, INSS) ou null",
+  "contestName": "Nome do concurso ou null",
+  "positionName": "Nome do cargo/função (Ex: Técnico de Tecnologia da Informação) ou null",
+  "year": 2024, // número com 4 dígitos ou null
+  "boardName": "Nome da banca examinadora (Ex: Cebraspe, FGV, FCC, Vunesp, CS-UFG / Instituto Verbena, IBFC, Quadrix, Cesgranrio) ou null",
+  "questionCount": 60, // total de questões da prova (número inteiro)
+  "versionName": "Tipo A", // Ex: Tipo A, Tipo B, Prova Azul, Tipo 1
+  "versionCode": "A", // Código simplificado da versão (A, B, C, D, etc.)
+  "metadataConfidence": 0.95, // número entre 0 e 1
+  "versionConfidence": 0.90, // número entre 0 e 1
+  "answerKeyConfidence": 0.85
+}
+
+Texto da prova (primeiras páginas e trechos):
+${input.text.slice(0, 15000)}`;
+
+    const rawJson = await this.callGemini(prompt, true);
+    return JSON.parse(rawJson) as ExamMetadataDraft;
+  }
+
+  async detectExamVersions(input: { text: string }): Promise<Array<{ name: string; code: string; confidence: number }>> {
+    const prompt = `Analise o texto e liste todas as versões/cadernos/cores de prova mencionadas.
+Retorne um array JSON:
+[
+  { "name": "Tipo A", "code": "A", "confidence": 0.95 }
+]
+
+Texto:
+${input.text.slice(0, 10000)}`;
+
+    const rawJson = await this.callGemini(prompt, true);
+    return JSON.parse(rawJson);
+  }
+
+  async extractAnswerKey(input: { text: string; questionCount: number }): Promise<AnswerKeyItem[]> {
+    const prompt = `Você é um extrator de gabaritos oficiais de concursos públicos.
+Analise o texto do gabarito oficial e extraia as respostas para as ${input.questionCount} questões.
+
+Para cada questão, identifique:
+- questionNumber (número inteiro, 1 a ${input.questionCount})
+- correctAnswer ("A", "B", "C", "D", "E" ou "C", "E" para Cebraspe; se anulada, use null)
+- status ("valid", "cancelled", "changed")
+
+Retorne estritamente um array JSON com todos os itens de 1 a ${input.questionCount}:
+[
+  {
+    "questionNumber": 1,
+    "correctAnswer": "C",
+    "status": "valid"
+  },
+  {
+    "questionNumber": 2,
+    "correctAnswer": null,
+    "status": "cancelled"
+  }
+]
+
+Texto do gabarito:
+${input.text.slice(0, 25000)}`;
+
+    const rawJson = await this.callGemini(prompt, true);
+    const parsed = JSON.parse(rawJson) as Array<{
+      questionNumber: number;
+      correctAnswer: string | null;
+      status: "valid" | "cancelled" | "changed";
+    }>;
+
+    const now = new Date().toISOString();
+    return parsed.map((item) => ({
+      id: crypto.randomUUID(),
+      answerKeyId: "",
+      questionNumber: item.questionNumber,
+      correctAnswer: item.correctAnswer,
+      status: item.status || "valid",
+      createdAt: now
+    }));
+  }
+
+  async classifyQuestion(input: { text: string }): Promise<{
+    discipline: string;
+    topic: string | null;
+    subtopic: string | null;
+    confidence: number;
+  }> {
+    const prompt = `Classifique a questão de concurso público por disciplina, assunto e subassunto.
+Retorne estritamente um JSON:
+{
+  "discipline": "Nome da disciplina (Ex: Língua Portuguesa, Direito Constitucional, Banco de Dados, Redes de Computadores)",
+  "topic": "Assunto principal (Ex: SQL, Sintaxe, Direitos Fundamentais)",
+  "subtopic": "Subassunto detalhado ou null",
+  "confidence": 0.95
+}
+
+Enunciado da questão:
+${input.text}`;
+
+    const rawJson = await this.callGemini(prompt, true);
+    return JSON.parse(rawJson);
+  }
+
+  async classifyQuestionsBatch(input: { questions: Array<{ number: number; text: string }> }): Promise<
+    Array<{
+      questionNumber: number;
+      discipline: string;
+      topic: string | null;
+      subtopic: string | null;
+      confidence: number;
+    }>
+  > {
+    const prompt = `Classifique cada uma das seguintes questões de concurso público por disciplina e tópico.
+Retorne estritamente um array JSON:
+[
+  {
+    "questionNumber": 1,
+    "discipline": "Língua Portuguesa",
+    "topic": "Interpretação de Texto",
+    "subtopic": null,
+    "confidence": 0.95
+  }
+]
+
+Questões:
+${JSON.stringify(input.questions.slice(0, 60))}`;
+
+    const rawJson = await this.callGemini(prompt, true);
+    return JSON.parse(rawJson);
+  }
+
+  async generateQuestionExplanation(input: {
+    questionText: string;
+    correctAnswer: string;
+    userAnswer: string | null;
+  }): Promise<string> {
+    const prompt = `Você é um professor experiente de concursos públicos.
+Comente a seguinte questão explicando detalhadamente:
+1. Por que a alternativa "${input.correctAnswer}" é a correta.
+2. Por que as demais alternativas estão incorretas.${
+      input.userAnswer ? `\n(O aluno marcou a alternativa "${input.userAnswer}").` : ""
+    }
+
+Questão:
+${input.questionText}`;
+
+    return this.callGemini(prompt, false);
+  }
+}

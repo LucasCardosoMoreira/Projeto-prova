@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+!.env.production
+.next
+node_modules
+coverage
+playwright-report
+test-results
+dist
+out
+*.tsbuildinfo
+*.log
+
+.vercel
+.env*
+stitch_provalab_tablet_suite/
