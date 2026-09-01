@@ -26,6 +26,39 @@ type PdfJsModule = {
   };
 };
 
+function decodeEscapedUnicode(value: string) {
+  return value.replace(/\\\\u([0-9a-f]{4})/gi, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));
+}
+
+function repairMojibake(value: string) {
+  if (!/[ÃÂâ]/.test(value)) return value;
+
+  try {
+    const bytes = Uint8Array.from(Array.from(value), (character) => character.charCodeAt(0));
+    const repaired = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return repaired.includes("�") ? value : repaired;
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * PDFs de concursos frequentemente misturam tabelas geradas em sistemas
+ * antigos. Esta etapa preserva Unicode e recupera os casos usuais de
+ * texto UTF-8 lido como Windows-1252 antes de enviar o conteúdo para a IA.
+ */
+function normalizePdfText(value: string) {
+  const ligatures: Record<string, string> = { "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl" };
+
+  return repairMojibake(decodeEscapedUnicode(value))
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ")
+    .replace(/\u00A0/g, " ")
+    .replace(/[\uFB00-\uFB04]/g, (ligature) => ligatures[ligature] ?? ligature)
+    .normalize("NFC")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * Extrai todo o conteúdo textual nativo do PDF página a página usando PDF.js.
  */
@@ -49,7 +82,7 @@ export async function extractPdfText(file: File, maxPages = 120): Promise<Extrac
       const content = await page.getTextContent();
       const rows = new Map<number, Array<{ x: number; text: string }>>();
       content.items.forEach((item, index) => {
-        const text = item.str?.replace(/\s+/g, " ").trim();
+        const text = item.str ? normalizePdfText(item.str) : "";
         if (!text) return;
 
         const x = item.transform?.[4] ?? index;

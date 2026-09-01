@@ -19,7 +19,7 @@ import {
   type OfflineAttempt
 } from "@/features/offline/local-db";
 import type { AnnotationStroke, AnnotationTool, AnswerOption } from "@/types/domain";
-import { flushSyncQueue } from "@/features/offline/sync-queue";
+import { flushSyncQueue, synchronizeCloudState } from "@/features/offline/sync-queue";
 
 export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; attemptId: string }) {
   const router = useRouter();
@@ -45,6 +45,7 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
     let revokedUrl: string | null = null;
 
     async function load() {
+      await synchronizeCloudState().catch(() => undefined);
       const loaded = await loadAttemptBundle(examId, attemptId);
 
       if (loaded?.examFile?.blob) {

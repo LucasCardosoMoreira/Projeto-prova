@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
 import { DeleteExamButton } from "@/features/exams/components/DeleteExamButton";
 import { loadLocalExamSummaries, type ExamSummary } from "@/features/offline/local-db";
-import { flushSyncQueue } from "@/features/offline/sync-queue";
+import { synchronizeCloudState } from "@/features/offline/sync-queue";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 export function DashboardHome() {
@@ -16,7 +16,7 @@ export function DashboardHome() {
   const [displayName, setDisplayName] = useState("estudante");
 
   useEffect(() => {
-    flushSyncQueue()
+    synchronizeCloudState()
       .catch(() => undefined)
       .finally(() => loadLocalExamSummaries().then(setSummaries).catch(() => setSummaries([])));
 

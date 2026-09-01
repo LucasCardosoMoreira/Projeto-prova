@@ -26,6 +26,7 @@ import {
 } from "@/features/offline/local-db";
 import type { AnnotationStroke, QuestionResultStatus } from "@/types/domain";
 import { cn } from "@/utils/cn";
+import { synchronizeCloudState } from "@/features/offline/sync-queue";
 
 export function PdfReviewWorkspace({ examId }: { examId: string }) {
   const router = useRouter();
@@ -44,6 +45,7 @@ export function PdfReviewWorkspace({ examId }: { examId: string }) {
     let revokedUrl: string | null = null;
 
     async function load() {
+      await synchronizeCloudState().catch(() => undefined);
       const res = await loadLatestResultBundle(examId);
       setResultBundle(res);
 

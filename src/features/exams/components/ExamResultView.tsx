@@ -6,13 +6,16 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
 import { loadLatestResultBundle, type LatestResultBundle } from "@/features/offline/local-db";
+import { synchronizeCloudState } from "@/features/offline/sync-queue";
 
 export function ExamResultView({ examId }: { examId: string }) {
   const [bundle, setBundle] = useState<LatestResultBundle | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadLatestResultBundle(examId)
+    synchronizeCloudState()
+      .catch(() => undefined)
+      .then(() => loadLatestResultBundle(examId))
       .then(setBundle)
       .catch(() => setBundle(null))
       .finally(() => setLoading(false));

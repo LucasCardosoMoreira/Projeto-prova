@@ -69,6 +69,7 @@ export class GeminiProvider implements AIProvider {
   async identifyExamMetadata(input: { text: string; fileName: string }): Promise<ExamMetadataDraft> {
     const prompt = `Você é um assistente especialista em concursos públicos brasileiros.
 Analise o texto extraído da prova de concurso público e o nome do arquivo "${input.fileName}".
+O PDF pode ter sido produzido por sistema antigo e perder acentos ou trazer caracteres trocados. Reconstrua palavras em português somente quando o contexto for claro; não invente informações.
 Identifique e retorne estritamente um JSON com a seguinte estrutura:
 
 {
@@ -110,6 +111,7 @@ ${input.text.slice(0, 10000)}`;
   async extractAnswerKey(input: { text: string; questionCount: number }): Promise<AnswerKeyItem[]> {
     const prompt = `Você é um extrator de gabaritos oficiais de concursos públicos.
 Analise o texto do gabarito oficial e extraia as respostas para as ${input.questionCount} questões.
+O PDF pode ter texto sem acentos, caracteres trocados ou tabelas quebradas em linhas. Leia a sequência visual de números e alternativas e não adivinhe uma resposta sem evidência.
 
 Para cada questão, identifique:
 - questionNumber (número inteiro, 1 a ${input.questionCount})
@@ -193,6 +195,8 @@ Retorne estritamente um array JSON:
     "confidence": 0.95
   }
 ]
+
+Os enunciados podem conter texto de PDF sem acentos ou com caracteres trocados. Reconstrua o português apenas quando houver contexto suficiente.
 
 Questões:
 ${JSON.stringify(input.questions.slice(0, 60))}`;

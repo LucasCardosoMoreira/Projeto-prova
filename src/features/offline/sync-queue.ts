@@ -10,6 +10,7 @@ import {
   type OfflineExam,
   type OfflineExamFile,
   type OfflineExamResult,
+  type OfflineErrorNotebookItem,
   type OfflineQuestionResult,
   type OfflineUserAnswer
 } from "@/features/offline/local-db";
@@ -18,6 +19,21 @@ export interface SyncReport {
   pushed: number;
   failed: number;
   skipped: number;
+}
+
+export interface CloudSyncReport extends SyncReport {
+  pulled: number;
+  downloadedFiles: number;
+}
+
+async function runCloudTransaction(tables: unknown[], scope: () => Promise<void>) {
+  const transaction = provalabDb.transaction.bind(provalabDb) as unknown as (
+    mode: "rw",
+    tableList: unknown[],
+    transactionScope: () => Promise<void>
+  ) => Promise<void>;
+
+  await transaction("rw", tables, scope);
 }
 
 const ENTITY_SYNC_ORDER: Record<string, number> = {
@@ -84,6 +100,225 @@ export async function flushSyncQueue(): Promise<SyncReport> {
   }
 
   return { pushed, failed, skipped };
+}
+
+/**
+ * Mantém a cópia offline alinhada com a conta logada. A fila local sempre é
+ * enviada primeiro; em seguida, provas e PDFs criados em outro dispositivo
+ * são baixados para que possam ser abertos sem uma nova importação.
+ */
+export async function synchronizeCloudState(): Promise<CloudSyncReport> {
+  const pushed = await flushSyncQueue();
+  const pulled = await pullCloudState();
+
+  return { ...pushed, ...pulled };
+}
+
+async function pullCloudState(): Promise<{ pulled: number; downloadedFiles: number }> {
+  const supabase = createSupabaseBrowserClient();
+  if (!supabase || !navigator.onLine) return { pulled: 0, downloadedFiles: 0 };
+
+  const {
+    data: { user }
+  } = await supabase.auth.getUser();
+  if (!user) return { pulled: 0, downloadedFiles: 0 };
+
+  const { data: examRows, error: examsError } = await supabase
+    .from("exams")
+    .select("*")
+    .eq("user_id", user.id);
+  if (examsError) throw examsError;
+
+  const examIds = (examRows ?? []).map((exam) => exam.id);
+  if (!examIds.length) return { pulled: 0, downloadedFiles: 0 };
+
+  const [
+    filesResult,
+    versionsResult,
+    answerKeysResult,
+    questionsResult,
+    attemptsResult,
+    annotationsResult,
+    resultsResult,
+    errorNotebookResult
+  ] = await Promise.all([
+    supabase.from("exam_files").select("*").in("exam_id", examIds),
+    supabase.from("exam_versions").select("*").in("exam_id", examIds),
+    supabase.from("answer_keys").select("*").in("exam_id", examIds),
+    supabase.from("exam_questions").select("*").in("exam_id", examIds),
+    supabase.from("exam_attempts").select("*").eq("user_id", user.id).in("exam_id", examIds),
+    supabase.from("annotations").select("*").eq("user_id", user.id).in("exam_id", examIds),
+    supabase.from("exam_results").select("*").eq("user_id", user.id).in("exam_id", examIds),
+    supabase.from("error_notebook_items").select("*").eq("user_id", user.id)
+  ]);
+
+  const initialResults = [filesResult, versionsResult, answerKeysResult, questionsResult, attemptsResult, annotationsResult, resultsResult, errorNotebookResult];
+  const initialError = initialResults.find((result) => result.error)?.error;
+  if (initialError) throw initialError;
+
+  const answerKeyIds = (answerKeysResult.data ?? []).map((answerKey) => answerKey.id);
+  const attemptIds = (attemptsResult.data ?? []).map((attempt) => attempt.id);
+  const resultIds = (resultsResult.data ?? []).map((result) => result.id);
+  const [answerKeyItemsResult, answersResult, questionResultsResult] = await Promise.all([
+    answerKeyIds.length ? supabase.from("answer_key_items").select("*").in("answer_key_id", answerKeyIds) : Promise.resolve({ data: [], error: null }),
+    attemptIds.length ? supabase.from("user_answers").select("*").in("attempt_id", attemptIds) : Promise.resolve({ data: [], error: null }),
+    resultIds.length ? supabase.from("question_results").select("*").in("exam_result_id", resultIds) : Promise.resolve({ data: [], error: null })
+  ]);
+  const dependentError = [answerKeyItemsResult, answersResult, questionResultsResult].find((result) => result.error)?.error;
+  if (dependentError) throw dependentError;
+
+  const queuedIds = new Set((await provalabDb.syncQueue.toArray()).map((item) => item.id));
+  const fileRecords = await Promise.all((filesResult.data ?? []).map(async (file) => {
+    const localFile = await provalabDb.examFiles.get(file.id);
+    const needsDownload = !localFile?.blob || localFile.checksum !== file.checksum || localFile.storagePath !== file.storage_path;
+    let blob = localFile?.blob;
+
+    if (needsDownload) {
+      const download = await supabase.storage.from(file.storage_bucket).download(file.storage_path);
+      if (download.error || !download.data) return localFile ?? null;
+      blob = download.data;
+    }
+
+    if (!blob) return null;
+    return {
+      id: file.id,
+      examId: file.exam_id,
+      userId: file.user_id,
+      fileType: file.file_type,
+      storageBucket: file.storage_bucket,
+      storagePath: file.storage_path,
+      originalName: file.original_name,
+      mimeType: file.mime_type,
+      sizeBytes: Number(file.size_bytes),
+      checksum: file.checksum,
+      createdAt: file.created_at,
+      blob,
+      syncStatus: "synced" as const
+    } satisfies OfflineExamFile;
+  }));
+
+  const shouldWrite = (entity: string, entityId: string) => !queuedIds.has(`${entity}:${entityId}`);
+  const syncedExams = (examRows ?? []).filter((exam) => shouldWrite("exam", exam.id)).map((exam) => ({
+    id: exam.id,
+    userId: exam.user_id,
+    title: exam.title,
+    organization: exam.organization,
+    contestName: exam.contest_name,
+    positionName: exam.position_name,
+    year: exam.year,
+    examBoardId: exam.exam_board_id,
+    questionCount: exam.question_count,
+    status: exam.status,
+    createdAt: exam.created_at,
+    updatedAt: exam.updated_at,
+    startedAt: exam.started_at,
+    finishedAt: exam.finished_at,
+    deletedAt: exam.deleted_at,
+    syncStatus: "synced" as const
+  })) as OfflineExam[];
+  const syncedFiles = fileRecords.filter((file): file is OfflineExamFile => Boolean(file) && shouldWrite("exam_file", file.id));
+  const syncedVersions = (versionsResult.data ?? []).filter((version) => shouldWrite("exam_version", version.id)).map((version) => ({
+    id: version.id, examId: version.exam_id, name: version.name, code: version.code, color: version.color,
+    isSelected: version.is_selected, confidence: version.confidence, createdAt: version.created_at, syncStatus: "synced" as const
+  }));
+  const syncedAnswerKeys = (answerKeysResult.data ?? []).filter((answerKey) => shouldWrite("answer_key", answerKey.id)).map((answerKey) => ({
+    id: answerKey.id, examId: answerKey.exam_id, examVersionId: answerKey.exam_version_id, status: answerKey.status,
+    source: answerKey.source, confidence: answerKey.confidence, createdAt: answerKey.created_at, updatedAt: answerKey.updated_at, syncStatus: "synced" as const
+  })) as OfflineAnswerKey[];
+  const syncedAnswerKeyItems = (answerKeyItemsResult.data ?? []).filter((item) => shouldWrite("answer_key_item", item.id)).map((item) => {
+    const answerKey = (answerKeysResult.data ?? []).find((key) => key.id === item.answer_key_id);
+    return {
+      id: item.id, answerKeyId: item.answer_key_id, examId: answerKey?.exam_id ?? "", questionNumber: item.question_number,
+      correctAnswer: item.correct_answer, status: item.status, createdAt: item.created_at, syncStatus: "synced" as const
+    };
+  }).filter((item) => Boolean(item.examId)) as OfflineAnswerKeyItem[];
+  const syncedAttempts = (attemptsResult.data ?? []).filter((attempt) => shouldWrite("attempt", attempt.id)).map((attempt) => ({
+    id: attempt.id, examId: attempt.exam_id, userId: attempt.user_id, status: attempt.status, startedAt: attempt.started_at,
+    pausedAt: attempt.paused_at, finishedAt: attempt.finished_at, elapsedSeconds: attempt.elapsed_seconds, currentPage: attempt.current_page,
+    currentQuestion: attempt.current_question, createdAt: attempt.created_at, updatedAt: attempt.updated_at, syncStatus: "synced" as const
+  })) as OfflineAttempt[];
+  const syncedAnswers = (answersResult.data ?? []).map((answer) => ({
+    id: `${answer.attempt_id}:${answer.question_number}`,
+    attemptId: answer.attempt_id,
+    examId: (attemptsResult.data ?? []).find((attempt) => attempt.id === answer.attempt_id)?.exam_id ?? "",
+    questionNumber: answer.question_number,
+    selectedAnswer: answer.selected_answer,
+    flagged: answer.flagged,
+    answeredAt: answer.answered_at,
+    updatedAt: answer.updated_at,
+    syncStatus: "synced" as const
+  })).filter((answer) => Boolean(answer.examId) && shouldWrite("answer", answer.id)) as OfflineUserAnswer[];
+  const syncedAnnotations = (annotationsResult.data ?? []).map((annotation) => ({
+    id: `${annotation.attempt_id}:${annotation.page_number}`,
+    attemptId: annotation.attempt_id, examId: annotation.exam_id, userId: annotation.user_id, pageNumber: annotation.page_number,
+    strokes: Array.isArray(annotation.payload?.strokes) ? annotation.payload.strokes : [], createdAt: annotation.created_at,
+    updatedAt: annotation.updated_at, syncStatus: "synced" as const
+  })).filter((annotation) => shouldWrite("annotation", annotation.id)) as OfflineAnnotationPage[];
+  const syncedResults = (resultsResult.data ?? []).filter((result) => shouldWrite("result", result.id)).map((result) => ({
+    id: result.id, attemptId: result.attempt_id, examId: result.exam_id, userId: result.user_id, correctCount: result.correct_count,
+    incorrectCount: result.incorrect_count, blankCount: result.blank_count, cancelledCount: result.cancelled_count,
+    scorePercentage: Number(result.score_percentage), createdAt: result.created_at, syncStatus: "synced" as const
+  })) as OfflineExamResult[];
+  const syncedQuestionResults = (questionResultsResult.data ?? []).map((result) => {
+    const examResult = (resultsResult.data ?? []).find((entry) => entry.id === result.exam_result_id);
+    return {
+      id: result.id, examResultId: result.exam_result_id, attemptId: examResult?.attempt_id ?? "", examId: examResult?.exam_id ?? "",
+      questionNumber: result.question_number, userAnswer: result.user_answer, correctAnswer: result.correct_answer,
+      result: result.result, createdAt: result.created_at, syncStatus: "synced" as const
+    };
+  }).filter((result) => Boolean(result.attemptId) && shouldWrite("result", result.examResultId)) as OfflineQuestionResult[];
+  const syncedAnalyses = (questionsResult.data ?? []).map((question) => ({
+    id: question.id, examId: question.exam_id, questionNumber: question.number, pageStart: question.page_start, pageEnd: question.page_end,
+    textContent: question.text_content ?? "", discipline: null, topic: null, subtopic: null,
+    classificationConfidence: question.classification_confidence, classificationSource: question.classification_confidence ? "ai" : "local",
+    createdAt: question.created_at, syncStatus: "synced" as const
+  }));
+  const syncedErrorNotebookItems = (errorNotebookResult.data ?? []).filter((item) => shouldWrite("error_notebook_item", item.id)).map((item) => ({
+    id: item.id, userId: item.user_id, examId: item.exam_id, attemptId: item.attempt_id, questionId: item.question_id,
+    questionNumber: item.question_number, userAnswer: item.user_answer, correctAnswer: item.correct_answer, status: item.status,
+    notes: item.notes, disciplineId: item.discipline_id, topicId: item.topic_id, subtopicId: item.subtopic_id,
+    createdAt: item.created_at, updatedAt: item.updated_at, syncStatus: "synced" as const
+  })) as OfflineErrorNotebookItem[];
+
+  await runCloudTransaction(
+    [
+      provalabDb.exams,
+      provalabDb.examFiles,
+      provalabDb.examVersions,
+      provalabDb.answerKeys,
+      provalabDb.answerKeyItems,
+      provalabDb.attempts,
+      provalabDb.answers,
+      provalabDb.annotations,
+      provalabDb.results,
+      provalabDb.questionResults,
+      provalabDb.questionAnalyses,
+      provalabDb.errorNotebookItems,
+      provalabDb.deviceState
+    ],
+    async () => {
+      await Promise.all([
+        provalabDb.exams.bulkPut(syncedExams),
+        provalabDb.examFiles.bulkPut(syncedFiles),
+        provalabDb.examVersions.bulkPut(syncedVersions),
+        provalabDb.answerKeys.bulkPut(syncedAnswerKeys),
+        provalabDb.answerKeyItems.bulkPut(syncedAnswerKeyItems),
+        provalabDb.attempts.bulkPut(syncedAttempts),
+        provalabDb.answers.bulkPut(syncedAnswers),
+        provalabDb.annotations.bulkPut(syncedAnnotations),
+        provalabDb.results.bulkPut(syncedResults),
+        provalabDb.questionResults.bulkPut(syncedQuestionResults),
+        provalabDb.questionAnalyses.bulkPut(syncedAnalyses),
+        provalabDb.errorNotebookItems.bulkPut(syncedErrorNotebookItems),
+        provalabDb.deviceState.put({ key: "localOwnerId", value: user.id, updatedAt: new Date().toISOString() })
+      ]);
+    }
+  );
+
+  return {
+    pulled: syncedExams.length,
+    downloadedFiles: syncedFiles.filter((file) => !queuedIds.has(`exam_file:${file.id}`)).length
+  };
 }
 
 async function pushItem(entity: string, payload: unknown, userId: string) {

@@ -6,6 +6,7 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
 import { loadLocalExamSummaries, type ExamSummary } from "@/features/offline/local-db";
+import { synchronizeCloudState } from "@/features/offline/sync-queue";
 import type { ExamStatus } from "@/types/domain";
 
 const EXAM_STATUS_LABELS: Record<ExamStatus, string> = {
@@ -26,7 +27,9 @@ export function ExamDetailView({ examId }: { examId: string }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadLocalExamSummaries()
+    synchronizeCloudState()
+      .catch(() => undefined)
+      .then(() => loadLocalExamSummaries())
       .then(setSummaries)
       .catch(() => setSummaries([]))
       .finally(() => setLoading(false));

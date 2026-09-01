@@ -44,9 +44,14 @@ function mergeAnswerKeys(analyses: ProviderAnalysis[]): AnswerKeyItem[] {
   for (const item of items) byQuestion.set(item.questionNumber, [...(byQuestion.get(item.questionNumber) || []), item]);
 
   return [...byQuestion.entries()].sort(([a], [b]) => a - b).map(([, candidates]) => {
-    const unique = new Set(candidates.map((item) => `${item.status}:${normalise(item.correctAnswer)}`));
-    if (unique.size === 1) return candidates[0];
-    const first = candidates[0];
+    // Uma IA sem evidência não deve apagar uma resposta que a outra conseguiu ler.
+    const evidenced = candidates.filter((item) => item.status !== "unknown" && (item.status === "cancelled" || Boolean(item.correctAnswer)));
+    if (!evidenced.length) return candidates[0];
+
+    const unique = new Set(evidenced.map((item) => `${item.status}:${normalise(item.correctAnswer)}`));
+    if (unique.size === 1) return evidenced[0];
+
+    const first = evidenced[0];
     return { ...first, correctAnswer: null, status: "unknown" as const };
   });
 }

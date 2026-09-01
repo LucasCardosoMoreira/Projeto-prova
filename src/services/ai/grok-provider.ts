@@ -24,7 +24,7 @@ export class GrokProvider implements AIProvider {
         messages: [
           {
             role: "system",
-            content: "Você extrai dados de concursos públicos brasileiros com rigor. Não invente dados ausentes."
+            content: "Você extrai dados de concursos públicos brasileiros com rigor. PDFs podem ter texto sem acentos, caracteres trocados ou tabelas quebradas. Reconstrua palavras apenas quando o contexto for claro e não invente dados ausentes."
           },
           { role: "user", content: prompt }
         ],
@@ -45,7 +45,7 @@ export class GrokProvider implements AIProvider {
   }
 
   async identifyExamMetadata(input: { text: string; fileName: string }): Promise<ExamMetadataDraft> {
-    const raw = await this.callGrok(`Analise o texto de uma prova de concurso e o arquivo "${input.fileName}". Retorne somente este objeto JSON: {"title":string,"organization":string|null,"contestName":string|null,"positionName":string|null,"year":number|null,"boardName":string|null,"questionCount":number,"versionName":string,"versionCode":string,"metadataConfidence":number,"versionConfidence":number,"answerKeyConfidence":number}. Use null quando não houver evidência e confiança entre 0 e 1. Texto: ${input.text.slice(0, 15000)}`);
+    const raw = await this.callGrok(`Analise o texto de uma prova de concurso e o arquivo "${input.fileName}". Retorne somente este objeto JSON: {"title":string,"organization":string|null,"contestName":string|null,"positionName":string|null,"year":number|null,"boardName":string|null,"questionCount":number,"versionName":string,"versionCode":string,"metadataConfidence":number,"versionConfidence":number,"answerKeyConfidence":number}. Use null quando não houver evidência e confiança entre 0 e 1. O texto pode ter perdido acentos; reconstrua apenas quando houver contexto claro. Texto: ${input.text.slice(0, 15000)}`);
     return JSON.parse(raw) as ExamMetadataDraft;
   }
 
@@ -55,7 +55,7 @@ export class GrokProvider implements AIProvider {
   }
 
   async extractAnswerKey(input: { text: string; questionCount: number }): Promise<AnswerKeyItem[]> {
-    const raw = await this.callGrok(`Extraia o gabarito oficial das ${input.questionCount} questões. Retorne somente {"items":[{"questionNumber":number,"correctAnswer":"A"|"B"|"C"|"D"|"E"|null,"status":"valid"|"cancelled"|"changed"}]}. Não adivinhe: use null e "cancelled" apenas quando o texto indicar anulação; omita itens sem evidência. Texto: ${input.text.slice(0, 25000)}`);
+    const raw = await this.callGrok(`Extraia o gabarito oficial das ${input.questionCount} questões. Retorne somente {"items":[{"questionNumber":number,"correctAnswer":"A"|"B"|"C"|"D"|"E"|null,"status":"valid"|"cancelled"|"changed"}]}. O texto pode vir de tabela quebrada, sem acentos ou com caracteres trocados: associe números e alternativas pela ordem visual. Não adivinhe: use null e "cancelled" apenas quando o texto indicar anulação; omita itens sem evidência. Texto: ${input.text.slice(0, 25000)}`);
     const parsed = (JSON.parse(raw) as { items?: Array<{ questionNumber: number; correctAnswer: string | null; status: "valid" | "cancelled" | "changed" }> }).items || [];
     const createdAt = new Date().toISOString();
     return parsed.map((item) => ({

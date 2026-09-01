@@ -8,13 +8,16 @@ import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
 import { DeleteExamButton } from "@/features/exams/components/DeleteExamButton";
 import { loadLocalExamSummaries, type ExamSummary } from "@/features/offline/local-db";
+import { synchronizeCloudState } from "@/features/offline/sync-queue";
 
 export function ExamLibrary() {
   const [summaries, setSummaries] = useState<ExamSummary[]>([]);
   const [query, setQuery] = useState("");
 
   useEffect(() => {
-    loadLocalExamSummaries().then(setSummaries).catch(() => setSummaries([]));
+    synchronizeCloudState()
+      .catch(() => undefined)
+      .finally(() => loadLocalExamSummaries().then(setSummaries).catch(() => setSummaries([])));
   }, []);
 
   const filtered = useMemo(() => {
