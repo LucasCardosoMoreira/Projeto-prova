@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
-import { ArrowLeft, CheckCircle2, FileUp, Maximize2, Minimize2, Pause, Save, Timer, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ClipboardList, FileUp, Maximize2, Minimize2, Pause, Save, Timer, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnnotationToolbar } from "@/features/pdf/components/AnnotationToolbar";
 import { PdfPageCanvas } from "@/features/pdf/components/PdfPageCanvas";
@@ -27,11 +27,11 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tool, setTool] = useState<AnnotationTool>("pen");
+  const [tool, setTool] = useState<AnnotationTool>("selection");
   const [color, setColor] = useState("#dc2626");
   const [strokeWidth, setStrokeWidth] = useState(5);
-  const [zoom, setZoom] = useState(1.1);
-  const [sheetOpen, setSheetOpen] = useState(true);
+  const [zoom, setZoom] = useState(1);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [saveLabel, setSaveLabel] = useState("Salvo");
   const [workspaceMessage, setWorkspaceMessage] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -40,6 +40,12 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
   const [strokesByPage, setStrokesByPage] = useState<Record<number, AnnotationStroke[]>>({});
   const saveTimers = useRef<Record<number, number>>({});
   const progressRef = useRef({ currentPage: 1, currentQuestion: 1, elapsedSeconds: 0 });
+
+  useEffect(() => {
+    const viewportWidth = window.innerWidth;
+    setZoom(viewportWidth < 640 ? 0.58 : viewportWidth < 1024 ? 0.9 : 1.1);
+    setSheetOpen(viewportWidth >= 1024);
+  }, []);
 
   useEffect(() => {
     let revokedUrl: string | null = null;
@@ -274,47 +280,50 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
   }
 
   return (
-    <main className="h-screen overflow-hidden bg-surface-dim text-slate-950">
-      <header className="flex h-14 items-center justify-between border-b border-border bg-white px-3 md:px-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <button className="flex size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100" onClick={() => router.push("/exams")} aria-label="Voltar para biblioteca" type="button">
+    <main className="h-[100dvh] overflow-hidden bg-surface-dim text-slate-950">
+      <header className="flex h-16 items-center justify-between border-b border-border bg-white px-2 sm:px-3 md:h-14 md:px-6">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
+          <button className="flex size-10 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 sm:size-11" onClick={() => router.push("/exams")} aria-label="Voltar para biblioteca" type="button">
             <ArrowLeft size={22} />
           </button>
           <div className="min-w-0">
-            <h1 className="truncate text-lg font-bold text-primary-900 md:text-xl">{bundle.exam.title}</h1>
+            <h1 className="max-w-[44vw] truncate text-base font-bold text-primary-900 sm:max-w-none sm:text-lg md:text-xl">{bundle.exam.title}</h1>
             <p className="text-xs font-medium text-slate-600">Questão {currentQuestion}/{bundle.exam.questionCount}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
           <TopPill icon={<Timer size={18} />} label={formatElapsed(elapsedSeconds)} />
           <TopPill icon={<Save size={18} />} label={saveLabel} success={saveLabel === "Salvo"} />
-          <button className="flex size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100" onClick={() => setZoom((value) => Math.max(0.65, value - 0.15))} aria-label="Diminuir zoom" type="button">
+          <button className="hidden size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 sm:flex" onClick={() => setZoom((value) => Math.max(0.5, value - 0.15))} aria-label="Diminuir zoom" type="button">
             <ZoomOut size={22} />
           </button>
           <span className="hidden min-w-14 text-center text-sm font-bold text-slate-700 md:inline">{Math.round(zoom * 100)}%</span>
-          <button className="flex size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100" onClick={() => setZoom((value) => Math.min(2.25, value + 0.15))} aria-label="Aumentar zoom" type="button">
+          <button className="hidden size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 sm:flex" onClick={() => setZoom((value) => Math.min(2.25, value + 0.15))} aria-label="Aumentar zoom" type="button">
             <ZoomIn size={22} />
           </button>
-          <button className="hidden size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 md:flex" onClick={() => setSheetOpen((value) => !value)} aria-label="Alternar cartão-resposta" type="button">
+          <button className="hidden size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 lg:flex" onClick={() => setSheetOpen((value) => !value)} aria-label="Alternar cartão-resposta" type="button">
             {sheetOpen ? <Minimize2 size={21} /> : <Maximize2 size={21} />}
           </button>
-          <button className="flex size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100" onClick={pauseAttempt} aria-label="Pausar" type="button">
+          <button className="flex size-10 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 sm:size-11" onClick={pauseAttempt} aria-label="Pausar e voltar depois" type="button">
             <Pause size={21} />
+          </button>
+          <button className="flex size-10 items-center justify-center rounded-full text-primary hover:bg-primary-50 lg:hidden" onClick={() => setSheetOpen(true)} aria-label="Abrir cartão-resposta" type="button">
+            <ClipboardList size={21} />
           </button>
           <Button className="hidden md:inline-flex" onClick={handleFinish} icon={<CheckCircle2 size={18} />}>Finalizar</Button>
         </div>
       </header>
 
-      <div className="flex h-[calc(100vh-56px)] overflow-hidden">
+      <div className="flex h-[calc(100dvh-64px)] overflow-hidden md:h-[calc(100dvh-56px)]">
         {workspaceMessage && (
           <div className="absolute left-1/2 top-16 z-50 -translate-x-1/2 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm font-semibold text-orange-900 shadow-sm">
             {workspaceMessage}
           </div>
         )}
 
-        <section className="relative flex-1 overflow-auto px-4 pb-32 pt-6 md:px-8">
-          <div className="mx-auto flex w-max min-w-full flex-col items-center gap-7">
+        <section className="relative flex-1 overflow-auto overscroll-contain px-2 pb-40 pt-3 sm:px-4 sm:pt-5 md:px-8 md:pb-32 md:pt-6">
+          <div className="mx-auto flex w-full flex-col items-center gap-5 md:gap-7">
             {pdf ? (
               pageNumbers.map((pageNumber) => (
                 <LazyPdfPage key={pageNumber} pageNumber={pageNumber} zoom={zoom} initial={pageNumber <= 2} onVisible={setCurrentPage}>
@@ -361,11 +370,13 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
         onUndo={undoLastStroke}
       />
 
-      <div className="fixed bottom-24 right-4 z-40 flex gap-3 md:hidden">
-        <button className="flex min-h-12 items-center justify-center rounded-lg bg-white px-4 text-sm font-bold text-primary shadow-lg" type="button" onClick={() => setSheetOpen(true)}>
+      <div className="fixed inset-x-3 bottom-[4.75rem] z-40 grid grid-cols-2 gap-2 sm:hidden">
+        <button className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-border bg-white px-3 text-sm font-bold text-primary shadow-lg" type="button" onClick={() => setSheetOpen(true)}>
+          <ClipboardList size={18} />
           Cartão
         </button>
-        <button className="flex min-h-12 items-center justify-center rounded-lg bg-primary px-4 text-sm font-bold text-white shadow-lg" type="button" onClick={handleFinish}>
+        <button className="flex min-h-12 items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-bold text-white shadow-lg" type="button" onClick={handleFinish}>
+          <CheckCircle2 size={18} />
           Finalizar
         </button>
       </div>

@@ -1,6 +1,7 @@
 "use client";
 
-import { Eraser, Hand, Highlighter, PenLine, RotateCcw } from "lucide-react";
+import { Eraser, Hand, Highlighter, Palette, PenLine, RotateCcw } from "lucide-react";
+import { useState } from "react";
 import type { AnnotationTool } from "@/types/domain";
 import { cn } from "@/utils/cn";
 
@@ -30,8 +31,10 @@ export function AnnotationToolbar({
   onWidthChange: (width: number) => void;
   onUndo: () => void;
 }) {
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
   return (
-    <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-white/95 p-2 shadow-2xl backdrop-blur">
+    <div className="fixed bottom-2 left-1/2 z-40 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-1 rounded-lg border border-border bg-white/95 p-1.5 shadow-xl backdrop-blur sm:bottom-6 sm:gap-1.5 sm:rounded-full sm:p-2 sm:shadow-2xl">
       {tools.map((item) => {
         const Icon = item.icon;
         const active = tool === item.id;
@@ -40,7 +43,7 @@ export function AnnotationToolbar({
           <button
             key={item.id}
             className={cn(
-              "flex size-11 items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 relative group",
+              "relative flex size-10 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100 sm:size-11 sm:rounded-full",
               active && "bg-primary text-white hover:bg-primary shadow-sm"
             )}
             type="button"
@@ -53,9 +56,10 @@ export function AnnotationToolbar({
         );
       })}
 
-      <span className="mx-1 h-7 w-px bg-border" />
+      <span className="mx-1 hidden h-7 w-px bg-border sm:block" />
 
-      {colors.map((item) => (
+      <div className="hidden items-center gap-1.5 sm:flex">
+        {colors.map((item) => (
         <button
           key={item}
           className={cn(
@@ -68,7 +72,37 @@ export function AnnotationToolbar({
           type="button"
           onClick={() => onColorChange(item)}
         />
-      ))}
+        ))}
+      </div>
+
+      <div className="relative sm:hidden">
+        <button
+          className="flex size-10 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100"
+          type="button"
+          title="Escolher cor"
+          aria-label="Escolher cor"
+          onClick={() => setPaletteOpen((value) => !value)}
+        >
+          <Palette size={20} style={{ color }} />
+        </button>
+        {paletteOpen && (
+          <div className="absolute bottom-full right-0 mb-2 flex gap-2 rounded-lg border border-border bg-white p-2 shadow-lg">
+            {colors.map((item) => (
+              <button
+                key={item}
+                className={cn("size-8 rounded-full border-2 border-white ring-2", item === color ? "ring-primary" : "ring-transparent")}
+                style={{ backgroundColor: item }}
+                aria-label={`Selecionar cor ${item}`}
+                type="button"
+                onClick={() => {
+                  onColorChange(item);
+                  setPaletteOpen(false);
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
 
       <label className="ml-1.5 hidden sm:flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
         <span>{width}px</span>
@@ -84,7 +118,7 @@ export function AnnotationToolbar({
       </label>
 
       <button
-        className="flex size-11 items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100"
+        className="flex size-10 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100 sm:size-11 sm:rounded-full"
         type="button"
         title="Desfazer último traço"
         aria-label="Desfazer"
