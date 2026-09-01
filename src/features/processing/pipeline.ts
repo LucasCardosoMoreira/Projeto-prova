@@ -140,6 +140,9 @@ export async function processExamFiles(
         answerKeyText: answerKeyDoc.fullText.slice(0, 25000),
         fileName: examFile.name,
         questionCount: detection.metadata.questionCount,
+        boardHint: detection.detectedBoard,
+        answerFormat: detection.answerFormat,
+        versionHint: detection.detectedVersion,
         questions: extractedQuestions.map((question) => ({ number: question.number, text: question.text }))
       })
     });

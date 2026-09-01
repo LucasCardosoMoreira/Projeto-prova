@@ -11,6 +11,7 @@ export interface ExtractedQuestion {
 // O caractere de substituição é tratado como um acento desconhecido, não como
 // ausência de marcador da questão.
 const QUESTION_MARKER = /\b(?:quest(?:[aã\uFFFD])o|q\.)\s*(\d{1,3})\s*(?:[-.:]|\u2013)?/gi;
+const CEBRASPE_ITEM_MARKER = /(?:^|\n)\s*(\d{1,3})\s+(?=[A-Z\u00C0-\u00DC])/gm;
 
 /**
  * Separa o texto nativo da prova em blocos de questao sem renderizar o gabarito
@@ -27,7 +28,10 @@ export function extractQuestionsFromPdf(document: ExtractedPdfDocument, expected
     pageOffsets.push({ pageNumber: page.pageNumber, start, end: source.length });
   }
 
-  for (const match of source.matchAll(QUESTION_MARKER)) {
+  const isCebraspe = /\b(cebraspe|cespe)\b/i.test(source) || (/\b(julgue|certo|errado)\b/i.test(source) && /\bitem/i.test(source));
+  const marker = isCebraspe ? CEBRASPE_ITEM_MARKER : QUESTION_MARKER;
+
+  for (const match of source.matchAll(marker)) {
     const number = Number(match[1]);
     if (!Number.isInteger(number) || number < 1 || number > expectedCount || matches.some((item) => item.number === number)) continue;
     const pageStart = pageOffsets.find((page) => (match.index ?? 0) >= page.start && (match.index ?? 0) < page.end)?.pageNumber;

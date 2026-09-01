@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { buildBoardRecognitionContext } from "@/features/processing/board-profiles";
+import type { AnswerFormat, AnswerKeyItem } from "@/types/domain";
 import { createConsensus, type ProviderAnalysis } from "@/services/ai/consensus";
 import { getConfiguredAIProviders } from "@/services/ai/types";
 
@@ -21,6 +23,9 @@ export async function POST(request: Request) {
       answerKeyText?: string;
       fileName?: string;
       questionCount?: number;
+      boardHint?: string | null;
+      answerFormat?: AnswerFormat;
+      versionHint?: string | null;
       questions?: Array<{ number: number; text: string }>;
     };
 
@@ -28,14 +33,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Texto da prova ou gabarito não fornecido." }, { status: 400 });
     }
 
+    const corpusContext = buildBoardRecognitionContext({
+      boardHint: body.boardHint,
+      text: body.examText,
+      fileName: body.fileName,
+      answerFormat: body.answerFormat,
+      versionHint: body.versionHint
+    });
+
     const jobs = await Promise.all(providers.map(async ({ name, provider }) => {
       try {
         const metadata = body.examText
-          ? await provider.identifyExamMetadata({ text: body.examText, fileName: body.fileName || "prova.pdf" })
+          ? await provider.identifyExamMetadata({ text: body.examText, fileName: body.fileName || "prova.pdf", corpusContext })
           : null;
-        const questionCount = metadata?.questionCount || body.questionCount || 50;
+        const questionCount = body.questionCount || metadata?.questionCount || 50;
         const answerKeyItems = body.answerKeyText
-          ? await provider.extractAnswerKey({ text: body.answerKeyText, questionCount })
+          ? await provider.extractAnswerKey({ text: body.answerKeyText, questionCount, corpusContext })
           : null;
         const chunks = body.questions?.length
           ? Array.from({ length: Math.ceil(body.questions.length / 30) }, (_, index) =>
@@ -62,11 +75,12 @@ export async function POST(request: Request) {
 
     const completed = jobs.filter((job): job is ProviderAnalysis & { error: null } => !job.error);
     const consensus = createConsensus(completed, body.questionCount || 50);
+    const answerKeyItems = validateAnswerKeyItems(consensus.answerKeyItems, body.questionCount || 50, body.answerFormat);
 
     return NextResponse.json({
       configured: true,
       metadata: consensus.metadata,
-      answerKeyItems: consensus.answerKeyItems,
+      answerKeyItems,
       questionClassifications: consensus.questionClassifications,
       providers: jobs.map((job) => ({
         name: job.provider,
@@ -83,4 +97,24 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
+}
+
+function validateAnswerKeyItems(items: AnswerKeyItem[] | null, questionCount: number, answerFormat?: AnswerFormat) {
+  if (!items?.length || !answerFormat) return items;
+
+  const allowedAnswers: Record<AnswerFormat, readonly string[]> = {
+    "A-E": ["A", "B", "C", "D", "E"],
+    "A-D": ["A", "B", "C", "D"],
+    "C/E": ["C", "E"],
+    "V/F": ["V", "F"]
+  };
+  const allowed = allowedAnswers[answerFormat];
+
+  return items
+    .filter((item) => item.questionNumber >= 1 && item.questionNumber <= questionCount)
+    .map((item) => {
+      if (item.status === "cancelled" || item.correctAnswer === null) return { ...item, correctAnswer: null };
+      const answer = item.correctAnswer.toUpperCase();
+      return allowed.includes(answer) ? { ...item, correctAnswer: answer } : { ...item, correctAnswer: null, status: "unknown" as const };
+    });
 }

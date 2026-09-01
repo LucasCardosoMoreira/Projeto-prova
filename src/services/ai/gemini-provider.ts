@@ -66,12 +66,13 @@ export class GeminiProvider implements AIProvider {
     return candidateText;
   }
 
-  async identifyExamMetadata(input: { text: string; fileName: string }): Promise<ExamMetadataDraft> {
+  async identifyExamMetadata(input: { text: string; fileName: string; corpusContext?: string }): Promise<ExamMetadataDraft> {
     const prompt = `Você é um assistente especialista em concursos públicos brasileiros.
 Analise o texto extraído da prova de concurso público e o nome do arquivo "${input.fileName}".
 O PDF pode conter o caractere "�" no lugar de letras acentuadas. Trate-o como acento ilegível quando a palavra e o contexto forem evidentes, por exemplo "MUNIC�PIO" = "MUNICÍPIO" e "QUEST�O" = "QUESTÃO". Não descarte um cabeçalho por esse motivo.
 
 Prioridade de evidência: capa/cabeçalho da prova > texto destacado em caixa alta > nome do arquivo > referências bibliográficas e datas de acesso. O campo year é o ano da edição do concurso no cabeçalho, não data de prova, publicação, assinatura ou acesso. O cargo pode aparecer isolado em caixa alta no fim da capa. A banca pode aparecer como sigla, por exemplo "IV/UFG".
+${input.corpusContext ? `\n${input.corpusContext}\n` : ""}
 Identifique e retorne estritamente um JSON com a seguinte estrutura:
 
 {
@@ -110,7 +111,7 @@ ${input.text.slice(0, 10000)}`;
     return JSON.parse(rawJson);
   }
 
-  async extractAnswerKey(input: { text: string; questionCount: number }): Promise<AnswerKeyItem[]> {
+  async extractAnswerKey(input: { text: string; questionCount: number; corpusContext?: string }): Promise<AnswerKeyItem[]> {
     const prompt = `Você é um extrator de gabaritos oficiais de concursos públicos.
 Analise o texto do gabarito oficial e extraia as respostas para as ${input.questionCount} questões.
 O PDF pode ter texto sem acentos, caracteres trocados ou tabelas quebradas em linhas. Leia a sequência visual de números e alternativas e não adivinhe uma resposta sem evidência.
@@ -121,6 +122,7 @@ Para cada questão, identifique:
 - questionNumber (número inteiro, 1 a ${input.questionCount})
 - correctAnswer ("A", "B", "C", "D", "E" ou "C", "E" para Cebraspe; se anulada, use null)
 - status ("valid", "cancelled", "changed", "unknown")
+${input.corpusContext ? `\n${input.corpusContext}\n` : ""}
 
 Retorne estritamente um array JSON com todos os itens de 1 a ${input.questionCount}:
 [

@@ -16,9 +16,9 @@ export interface ConfiguredAIProvider {
 }
 
 export interface AIProvider {
-  identifyExamMetadata(input: { text: string; fileName: string }): Promise<ExamMetadataDraft>;
+  identifyExamMetadata(input: { text: string; fileName: string; corpusContext?: string }): Promise<ExamMetadataDraft>;
   detectExamVersions(input: { text: string }): Promise<Array<{ name: string; code: string; confidence: number }>>;
-  extractAnswerKey(input: { text: string; questionCount: number }): Promise<AnswerKeyItem[]>;
+  extractAnswerKey(input: { text: string; questionCount: number; corpusContext?: string }): Promise<AnswerKeyItem[]>;
   classifyQuestion(input: { text: string }): Promise<{
     discipline: string;
     topic: string | null;

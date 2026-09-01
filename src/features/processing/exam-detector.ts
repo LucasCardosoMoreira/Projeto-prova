@@ -1,5 +1,6 @@
 import type { AnswerFormat, ExamMetadataDraft } from "@/types/domain";
 import { inferExamMetadataFromFileName } from "@/utils/files";
+import { getExpectedAnswerFormat } from "./board-profiles";
 import type { ExtractedPdfDocument } from "./pdf-extractor";
 
 export interface DetectionResult {
@@ -71,7 +72,7 @@ export function detectExamFromPdf(
   };
 
   // 7. Detectar Formato de Respostas (A-E, A-D, C/E)
-  const answerFormat = detectAnswerFormat(fullText);
+  const answerFormat = detectAnswerFormat(fullText, boardDetection.name);
 
   // Montar título amigável
   const titleParts = [
@@ -135,7 +136,8 @@ function detectBoard(text: string): { name: string; confidence: number } | null 
     { name: "FGV", regex: /\b(fgv\b|fundacao getulio vargas|fgv conhecimento)\b/i, confidence: 0.95 },
     { name: "FCC", regex: /\b(fundacao carlos chagas|fcc\b)\b/i, confidence: 0.95 },
     { name: "Vunesp", regex: /\b(vunesp\b|fundacao para o vestibular da unesp)\b/i, confidence: 0.95 },
-    { name: "Instituto Verbena / UFG", regex: /\b(instituto verbena|iv\s*\/\s*ufg|centro de selecao.*ufg|cs\s*-\s*ufg|universidade federal de goias)\b/i, confidence: 0.95 },
+    { name: "Instituto Verbena / UFG", regex: /\b(instituto verbena|iv\s*\/\s*ufg)\b/i, confidence: 0.95 },
+    { name: "Centro de Seleção UFG", regex: /\b(centro de selecao.*ufg|cs\s*-\s*ufg|ufg\s*-\s*tae|universidade federal de goias)\b/i, confidence: 0.95 },
     { name: "IBFC", regex: /\b(ibfc\b|instituto brasileiro de formacao e capacitacao)\b/i, confidence: 0.95 },
     { name: "Quadrix", regex: /\b(quadrix|instituto quadrix)\b/i, confidence: 0.95 },
     { name: "Cesgranrio", regex: /\b(cesgranrio|fundacao cesgranrio)\b/i, confidence: 0.95 },
@@ -279,6 +281,17 @@ function detectQuestionCount(doc: ExtractedPdfDocument): { count: number; confid
     }
   }
 
+  // Cebraspe costuma numerar itens diretamente no início do parágrafo, sem
+  // usar a palavra "Questão". O formato é validado pelo vocabulário C/E.
+  const normalized = normalizeText(fullText);
+  if (normalized.includes("cebraspe") || (normalized.includes("julgue") && normalized.includes("certo") && normalized.includes("errado"))) {
+    const itemMatches = Array.from(fullText.matchAll(/(?:^|\n)\s*(\d{1,3})\s+(?=[A-Z\u00C0-\u00DC])/gm));
+    const itemNumbers = itemMatches.map((match) => Number(match[1])).filter((number) => number > 0 && number <= 240);
+    if (itemNumbers.length > 5) {
+      return { count: Math.max(...itemNumbers), confidence: 0.94 };
+    }
+  }
+
   // 2. Procurar numerações estilo início de parágrafo: "50." ou "50 -" seguido de alternativa
   const itemMatches = Array.from(fullText.matchAll(/(?:^|\n)\s*(\d{1,3})\s*[\.\-\)]\s+[A-Z\u00C0-\u00DC]/g));
   const itemNumbers = itemMatches.map((m) => Number(m[1])).filter((n) => n > 0 && n <= 240);
@@ -341,8 +354,9 @@ function detectVersion(text: string): { name: string; code: string; confidence: 
   return null;
 }
 
-function detectAnswerFormat(text: string): AnswerFormat {
+function detectAnswerFormat(text: string, boardName: string | null): AnswerFormat {
   const normalized = normalizeText(text);
+  const profileFormat = getExpectedAnswerFormat(boardName, text);
 
   // Cebraspe C/E
   const cebraspePatterns = normalized.includes("certo") && normalized.includes("errado") && normalized.includes("julgue");
@@ -361,7 +375,7 @@ function detectAnswerFormat(text: string): AnswerFormat {
     }
   }
 
-  return "A-E";
+  return profileFormat ?? "A-E";
 }
 
 function normalizeText(value: string) {
