@@ -453,6 +453,7 @@ export async function createOfflineExam(input: {
       await queueSync("exam_version", version.id, version);
       await queueSync("answer_key", answerKey.id, answerKey);
       await Promise.all(answerKeyItems.map((item) => queueSync("answer_key_item", item.id, item)));
+      await Promise.all(questionAnalyses.map((analysis) => queueSync("exam_question", analysis.id, analysis)));
       await queueSync("attempt", attempt.id, attempt);
     }
   );

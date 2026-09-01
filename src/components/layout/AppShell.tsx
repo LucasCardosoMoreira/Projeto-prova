@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
-import { Bell, Search, UserRound } from "lucide-react";
+import { Bell, Search } from "lucide-react";
+import { AccountAccess } from "@/components/layout/AccountAccess";
 import { BrandMark } from "@/components/layout/BrandMark";
+import { MobileNavigation } from "@/components/layout/MobileNavigation";
 import { NavigationRail } from "@/components/layout/NavigationRail";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -21,12 +23,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button className="flex size-12 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100" aria-label="Notificações">
             <Bell aria-hidden="true" size={22} />
           </button>
-          <div className="flex size-10 items-center justify-center rounded-full border border-border bg-primary-100 text-primary" aria-label="Conta">
-            <UserRound aria-hidden="true" size={20} />
-          </div>
+          <AccountAccess />
         </div>
       </header>
-      <main className="px-4 py-6 md:ml-[76px] md:px-8 md:py-8">{children}</main>
+      <main className="px-4 py-6 pb-24 md:ml-[76px] md:px-8 md:py-8">{children}</main>
+      <MobileNavigation />
     </div>
   );
 }

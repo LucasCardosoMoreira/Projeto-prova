@@ -1,8 +1,13 @@
-create type public.error_notebook_status as enum (
-  'pending_review',
-  'reviewed',
-  'mastered'
-);
+do $$
+begin
+  create type public.error_notebook_status as enum (
+    'pending_review',
+    'reviewed',
+    'mastered'
+  );
+exception
+  when duplicate_object then null;
+end $$;
 
 create table if not exists public.error_notebook_items (
   id uuid primary key default gen_random_uuid(),
@@ -23,6 +28,8 @@ create table if not exists public.error_notebook_items (
   unique (attempt_id, question_number)
 );
 
+drop trigger if exists error_notebook_items_touch_updated_at on public.error_notebook_items;
+
 create trigger error_notebook_items_touch_updated_at
   before update on public.error_notebook_items
   for each row execute function public.touch_updated_at();
@@ -33,6 +40,11 @@ create index if not exists error_notebook_items_attempt_idx on public.error_note
 create index if not exists error_notebook_items_discipline_idx on public.error_notebook_items(discipline_id);
 
 alter table public.error_notebook_items enable row level security;
+
+drop policy if exists "Users read own error notebook items" on public.error_notebook_items;
+drop policy if exists "Users insert own error notebook items" on public.error_notebook_items;
+drop policy if exists "Users update own error notebook items" on public.error_notebook_items;
+drop policy if exists "Users delete own error notebook items" on public.error_notebook_items;
 
 create policy "Users read own error notebook items"
   on public.error_notebook_items for select

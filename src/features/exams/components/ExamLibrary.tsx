@@ -45,7 +45,7 @@ export function ExamLibrary() {
           <p className="mt-2 text-lg text-slate-600">Gerencie seu histórico de resoluções e simulações.</p>
         </div>
         <div className="flex flex-col gap-3 md:flex-row">
-          <label className="relative block min-w-[320px]">
+          <label className="relative block w-full md:min-w-[320px]">
             <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={22} />
             <input
               className="min-h-14 w-full rounded-lg border border-border bg-white pl-12 pr-4 text-lg outline-none ring-primary/20 transition focus:ring-4"
@@ -58,7 +58,7 @@ export function ExamLibrary() {
         </div>
       </div>
 
-      <div className="flex gap-8 border-b border-border text-lg font-semibold">
+      <div className="flex gap-8 overflow-x-auto border-b border-border pb-px text-lg font-semibold whitespace-nowrap">
         <span className="border-b-2 border-primary pb-4 text-primary">Todas {summaries.length}</span>
         <span className="pb-4 text-slate-600">Em andamento {summaries.filter((summary) => summary.attempt?.status === "in_progress").length}</span>
         <span className="pb-4 text-slate-600">Finalizadas {summaries.filter((summary) => summary.result).length}</span>
@@ -77,7 +77,7 @@ export function ExamLibrary() {
                   {[summary.exam.organization, summary.exam.year, `${summary.exam.questionCount} questões`].filter(Boolean).join(" · ")}
                 </p>
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-4">
                 {summary.result ? (
                   <ButtonLink href={`/exams/${summary.exam.id}/result`} variant="secondary">Relatório {Math.round(summary.result.scorePercentage)}%</ButtonLink>
                 ) : summary.attempt ? (

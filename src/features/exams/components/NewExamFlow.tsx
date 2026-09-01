@@ -189,7 +189,7 @@ export function NewExamFlow() {
       {/* Barra de Progresso das Etapas */}
       <div>
         <ProgressBar value={progress} />
-        <div className="mt-4 grid grid-cols-4 gap-3 text-center text-sm font-semibold text-slate-600">
+        <div className="mt-4 grid grid-cols-4 gap-1 text-center text-xs font-semibold text-slate-600 sm:gap-3 sm:text-sm">
           {["1. Arquivos", "2. Identificação", "3. Proteção", "4. Conclusão"].map((label, index) => (
             <span key={label} className={index + 1 === step ? "text-primary font-bold" : ""}>
               {label}

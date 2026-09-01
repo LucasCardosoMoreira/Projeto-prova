@@ -43,11 +43,12 @@ const ENTITY_SYNC_ORDER: Record<string, number> = {
   exam_version: 2,
   answer_key: 3,
   answer_key_item: 4,
-  attempt: 5,
-  answer: 6,
-  annotation: 7,
-  result: 8,
-  error_notebook_item: 9
+  exam_question: 5,
+  attempt: 6,
+  answer: 7,
+  annotation: 8,
+  result: 9,
+  error_notebook_item: 10
 };
 
 export async function flushSyncQueue(): Promise<SyncReport> {
@@ -60,7 +61,7 @@ export async function flushSyncQueue(): Promise<SyncReport> {
 
   if (!user) return { pushed: 0, failed: 0, skipped: 0 };
 
-  const items = (await provalabDb.syncQueue.where("status").equals("queued").toArray())
+  const items = (await provalabDb.syncQueue.where("status").anyOf("queued", "failed").toArray())
     .sort((a, b) => {
       const entityOrder = (ENTITY_SYNC_ORDER[a.entity] ?? 99) - (ENTITY_SYNC_ORDER[b.entity] ?? 99);
       if (entityOrder !== 0) return entityOrder;
@@ -435,6 +436,23 @@ async function pushItem(entity: string, payload: unknown, userId: string) {
       correct_answer: item.correctAnswer,
       status: item.status,
       created_at: item.createdAt
+    });
+
+    if (error) throw error;
+    return true;
+  }
+
+  if (entity === "exam_question") {
+    const question = payload as OfflineQuestionAnalysis;
+    const { error } = await supabase.from("exam_questions").upsert({
+      id: question.id,
+      exam_id: question.examId,
+      number: question.questionNumber,
+      page_start: question.pageStart,
+      page_end: question.pageEnd,
+      text_content: question.textContent,
+      classification_confidence: question.classificationConfidence,
+      created_at: question.createdAt
     });
 
     if (error) throw error;
