@@ -84,6 +84,37 @@ function getTextQuality(value: string) {
   return Math.round(score * 100) / 100;
 }
 
+type PositionedText = { x: number; y: number; text: string };
+
+function formatPositionedText(items: PositionedText[]) {
+  const rows = new Map<number, PositionedText[]>();
+  items.forEach((item) => rows.set(item.y, [...(rows.get(item.y) ?? []), item]));
+
+  return [...rows.entries()]
+    .sort(([a], [b]) => b - a)
+    .map(([, row]) => row.sort((a, b) => a.x - b.x).map((item) => item.text).join(" "))
+    .join("\n");
+}
+
+function buildPageText(items: PositionedText[], pageWidth: number) {
+  const splitX = pageWidth / 2;
+  const leftItems = items.filter((item) => item.x < splitX);
+  const rightItems = items.filter((item) => item.x >= splitX);
+  const rows = new Map<number, PositionedText[]>();
+  items.forEach((item) => rows.set(item.y, [...(rows.get(item.y) ?? []), item]));
+
+  const mixedRows = [...rows.values()].filter((row) =>
+    row.some((item) => item.x < pageWidth * 0.46) && row.some((item) => item.x > pageWidth * 0.54)
+  ).length;
+  const isTwoColumnPage = mixedRows >= 5 && leftItems.length >= 12 && rightItems.length >= 12;
+
+  if (!isTwoColumnPage) return formatPositionedText(items);
+
+  // Em cadernos com duas colunas, ler cada linha inteira mistura duas questoes.
+  // A ordem correta para analise e coluna esquerda de cima para baixo, depois direita.
+  return `${formatPositionedText(leftItems)}\n${formatPositionedText(rightItems)}`.trim();
+}
+
 /**
  * Extrai todo o conteúdo textual nativo do PDF página a página usando PDF.js.
  */
@@ -105,20 +136,18 @@ export async function extractPdfText(file: File, maxPages = 120): Promise<Extrac
     try {
       const page = await doc.getPage(pageNum);
       const content = await page.getTextContent();
-      const rows = new Map<number, Array<{ x: number; text: string }>>();
+      const viewport = page.getViewport({ scale: 1 });
+      const items: PositionedText[] = [];
       content.items.forEach((item, index) => {
         const text = item.str ? normalizePdfText(item.str) : "";
         if (!text) return;
 
         const x = item.transform?.[4] ?? index;
         const y = Math.round(item.transform?.[5] ?? -index);
-        rows.set(y, [...(rows.get(y) ?? []), { x, text }]);
+        items.push({ x, y, text });
       });
 
-      const pageText = [...rows.entries()]
-        .sort(([a], [b]) => b - a)
-        .map(([, row]) => row.sort((a, b) => a.x - b.x).map((item) => item.text).join(" "))
-        .join("\n");
+      const pageText = buildPageText(items, viewport.width);
 
       pages.push({
         pageNumber: pageNum,

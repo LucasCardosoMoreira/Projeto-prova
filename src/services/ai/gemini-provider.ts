@@ -195,7 +195,10 @@ ${input.text}`;
       confidence: number;
     }>
   > {
-    const prompt = `Classifique cada uma das seguintes questões de concurso público por disciplina e tópico. O caractere "�" pode substituir um acento; use o contexto da questão para reconhecer o texto, sem inventar conteúdo que não esteja presente.
+    const prompt = `Classifique cada questão de concurso público por matéria, assunto e subassunto.
+Cada item já foi isolado e contém, quando disponíveis, as seções "Texto associado", "Enunciado" e alternativas A-E. Use somente o conteúdo do próprio item. Não transfira texto, matéria ou assunto de uma questão para outra.
+Devolva exatamente um resultado para cada questionNumber recebido, mantendo os mesmos números e sem duplicatas. Prefira nomes curriculares específicos e consistentes, como "Língua Portuguesa" + "Interpretação de Texto", "Direito Administrativo" + "Atos Administrativos" ou "Banco de Dados" + "SQL". Não use rótulos vagos como "Outros" quando o tema puder ser reconhecido.
+O caractere "�" pode substituir um acento; use o contexto para reconhecer o texto, sem inventar conteúdo ausente.
 Retorne estritamente um array JSON:
 [
   {
@@ -207,7 +210,7 @@ Retorne estritamente um array JSON:
   }
 ]
 
-Os enunciados podem conter texto de PDF sem acentos ou com caracteres trocados. Reconstrua o português apenas quando houver contexto suficiente.
+Confidence deve estar entre 0 e 1. Se o assunto não estiver claro, reduza confidence em vez de inventar.
 
 Questões:
 ${JSON.stringify(input.questions.slice(0, 60))}`;

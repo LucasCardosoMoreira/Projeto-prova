@@ -574,6 +574,43 @@ export async function loadLatestResultBundle(examId: string): Promise<LatestResu
   };
 }
 
+export async function loadExamPdfForQuestionRepair(examId: string) {
+  return provalabDb.examFiles
+    .where("examId")
+    .equals(examId)
+    .and((file) => file.fileType === "exam_pdf")
+    .first();
+}
+
+export async function saveReprocessedQuestionTexts(
+  examId: string,
+  questions: Array<{ number: number; pageStart: number; pageEnd: number; text: string }>
+) {
+  const extractedByNumber = new Map(questions.map((question) => [question.number, question]));
+  const analyses = await provalabDb.questionAnalyses.where("examId").equals(examId).toArray();
+  const updated = analyses.flatMap((analysis) => {
+    const extracted = extractedByNumber.get(analysis.questionNumber);
+    if (!extracted || extracted.text === analysis.textContent) return [];
+
+    return [{
+      ...analysis,
+      pageStart: extracted.pageStart,
+      pageEnd: extracted.pageEnd,
+      textContent: extracted.text,
+      syncStatus: "queued" as const
+    }];
+  });
+
+  if (!updated.length) return [];
+
+  await runOfflineTransaction([provalabDb.questionAnalyses, provalabDb.syncQueue], async () => {
+    await provalabDb.questionAnalyses.bulkPut(updated);
+    await Promise.all(updated.map((analysis) => queueSync("exam_question", analysis.id, analysis)));
+  });
+
+  return updated;
+}
+
 export async function saveQuestionClassifications(
   examId: string,
   classifications: Array<{
@@ -582,6 +619,7 @@ export async function saveQuestionClassifications(
     topic: string | null;
     subtopic: string | null;
     confidence: number;
+    source?: "ai" | "local";
   }>
 ) {
   const classificationByQuestion = new Map(classifications.map((item) => [item.questionNumber, item]));
@@ -596,7 +634,7 @@ export async function saveQuestionClassifications(
       topic: classification.topic,
       subtopic: classification.subtopic,
       classificationConfidence: classification.confidence,
-      classificationSource: "ai" as const,
+      classificationSource: classification.source ?? "ai",
       syncStatus: "queued" as const
     }];
   });

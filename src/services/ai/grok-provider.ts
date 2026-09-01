@@ -82,7 +82,7 @@ export class GrokProvider implements AIProvider {
   }
 
   async classifyQuestionsBatch(input: { questions: Array<{ number: number; text: string }> }): Promise<QuestionClassification[]> {
-    const raw = await this.callGrok(`Classifique cada questão por disciplina, assunto e subassunto. Retorne somente {"items":[{"questionNumber":number,"discipline":string,"topic":string|null,"subtopic":string|null,"confidence":number}]}. O caractere � pode substituir acentos; reconstrua somente o que estiver claro no contexto. Questões: ${JSON.stringify(input.questions.slice(0, 60))}`);
+    const raw = await this.callGrok(`Classifique cada questão de concurso por matéria, assunto e subassunto. Cada item já foi isolado em Texto associado, Enunciado e alternativas; use somente o próprio item e nunca transfira conteúdo entre questões. Retorne exatamente um resultado para cada número recebido, sem omissões ou duplicatas, no formato {"items":[{"questionNumber":number,"discipline":string,"topic":string|null,"subtopic":string|null,"confidence":number}]}. Use nomes curriculares específicos e consistentes (por exemplo Língua Portuguesa/Interpretação de Texto, Direito Administrativo/Atos Administrativos, Banco de Dados/SQL). Se houver dúvida, reduza confidence em vez de inventar. O caractere � pode substituir acentos. Questões: ${JSON.stringify(input.questions.slice(0, 60))}`);
     return (JSON.parse(raw) as { items?: QuestionClassification[] }).items || [];
   }
 

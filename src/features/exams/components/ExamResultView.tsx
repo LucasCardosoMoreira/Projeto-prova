@@ -5,7 +5,10 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Circle,
+  FileText,
   ListChecks,
   RotateCcw,
   TriangleAlert,
@@ -16,11 +19,21 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
 import {
+  loadExamPdfForQuestionRepair,
   loadLatestResultBundle,
+  saveReprocessedQuestionTexts,
   saveQuestionClassifications,
   type LatestResultBundle
 } from "@/features/offline/local-db";
 import { synchronizeCloudState } from "@/features/offline/sync-queue";
+import { extractPdfText } from "@/features/processing/pdf-extractor";
+import { extractQuestionsFromPdf } from "@/features/processing/question-extractor";
+import {
+  buildQuestionAnalysisText,
+  inferQuestionClassification,
+  needsQuestionContentRepair,
+  structureQuestionContent
+} from "@/features/processing/question-content";
 import { cn } from "@/utils/cn";
 
 type ExamResultViewProps = {
@@ -35,11 +48,6 @@ type ContentGroup = {
   cancelled: number;
   graded: number;
   topics: Map<string, ContentGroup>;
-};
-
-type QuestionOption = {
-  label: string;
-  text: string;
 };
 
 function createContentGroup(): ContentGroup {
@@ -92,32 +100,6 @@ function percentage(value: number, total: number) {
   return Math.round((value / total) * 100);
 }
 
-function parseQuestionContent(text: string) {
-  const source = text.replace(/\s+/g, " ").trim();
-  const optionMatches = Array.from(source.matchAll(/(?:^|\s)\(?([A-E])\)\s*/gi));
-
-  if (!optionMatches.length) {
-    return { stem: source, options: [] as QuestionOption[] };
-  }
-
-  const firstOption = optionMatches[0];
-  const rawStem = source.slice(0, firstOption.index ?? 0);
-  const stem = rawStem
-    .replace(/^\s*(?:QUEST(?:[A\u00c3\uFFFD])O|Q\.)\s*\d{1,3}\s*[:.\-]?\s*/i, "")
-    .trim();
-  const options = optionMatches.map((match, index) => {
-    const start = (match.index ?? 0) + match[0].length;
-    const end = index < optionMatches.length - 1 ? optionMatches[index + 1].index : source.length;
-
-    return {
-      label: match[1].toUpperCase(),
-      text: source.slice(start, end).trim()
-    };
-  });
-
-  return { stem, options };
-}
-
 function resultLabel(result: LatestResultBundle["questionResults"][number] | undefined) {
   if (!result) return "Aguardando gabarito";
   if (result.result === "correct") return "Acertou";
@@ -155,22 +137,50 @@ export function ExamResultView({ examId }: ExamResultViewProps) {
           return;
         }
         loaded = initialBundle;
+
+        try {
+          if (loaded.questionAnalyses.some((question) => needsQuestionContentRepair(question.textContent))) {
+            const examFile = await loadExamPdfForQuestionRepair(examId);
+            if (examFile?.blob) {
+              const file = new File([examFile.blob], examFile.originalName, { type: examFile.mimeType });
+              const document = await extractPdfText(file);
+              const extracted = extractQuestionsFromPdf(document, loaded.exam.questionCount);
+              await saveReprocessedQuestionTexts(examId, extracted);
+              loaded = (await loadLatestResultBundle(examId)) ?? loaded;
+            }
+          }
+        } catch {
+          // Mantem o relatorio acessivel quando um PDF antigo nao pode ser reprocessado.
+        }
+
         if (!active) return;
         setBundle(loaded);
+        setLoading(false);
       } catch {
         if (active) setBundle(null);
-        return;
-      } finally {
         if (active) setLoading(false);
+        return;
       }
 
       const pendingClassifications = loaded.questionAnalyses.filter(
-        (question) => !question.discipline && question.textContent.trim().length > 20
+        (question) => (
+          !question.discipline ||
+          question.classificationSource === "local" ||
+          (question.classificationConfidence ?? 0) < 0.5
+        ) && question.textContent.trim().length > 20
       );
 
       if (!pendingClassifications.length) return;
 
       setClassifying(true);
+      const fallbackClassifications = pendingClassifications.map((question) => ({
+        ...inferQuestionClassification(
+          question.questionNumber,
+          buildQuestionAnalysisText(question.textContent)
+        ),
+        source: "local" as const
+      }));
+
       try {
         const response = await fetch("/api/ai/analyze-exam", {
           method: "POST",
@@ -181,19 +191,40 @@ export function ExamResultView({ examId }: ExamResultViewProps) {
             positionHint: loaded.exam.positionName,
             questions: pendingClassifications.map((question) => ({
               number: question.questionNumber,
-              text: question.textContent
+              text: buildQuestionAnalysisText(question.textContent)
             }))
           })
         });
         const data = await response.json();
+        const aiByQuestion = new Map<number, {
+          questionNumber: number;
+          discipline: string;
+          topic: string | null;
+          subtopic: string | null;
+          confidence: number;
+        }>((data?.questionClassifications ?? []).map((item: {
+          questionNumber: number;
+          discipline: string;
+          topic: string | null;
+          subtopic: string | null;
+          confidence: number;
+        }) => [item.questionNumber, item] as [number, typeof item]));
+        const classifications = fallbackClassifications.map((fallback) => {
+          const ai = aiByQuestion.get(fallback.questionNumber);
+          return ai ? { ...ai, source: "ai" as const } : fallback;
+        });
 
-        if (!active || !data?.configured || !data.questionClassifications?.length) return;
-
-        await saveQuestionClassifications(examId, data.questionClassifications);
+        if (!active) return;
+        await saveQuestionClassifications(examId, classifications);
+        await synchronizeCloudState().catch(() => undefined);
         const refreshed = await loadLatestResultBundle(examId);
         if (active) setBundle(refreshed);
       } catch {
-        // The report remains available when an optional classification request fails.
+        if (active) {
+          await saveQuestionClassifications(examId, fallbackClassifications);
+          const refreshed = await loadLatestResultBundle(examId);
+          if (active) setBundle(refreshed);
+        }
       } finally {
         if (active) setClassifying(false);
       }
@@ -275,7 +306,12 @@ export function ExamResultView({ examId }: ExamResultViewProps) {
   const { exam, attempt, result } = bundle;
   const selectedAnalysis = selectedQuestion ? analysisByQuestion.get(selectedQuestion) : undefined;
   const selectedResult = selectedQuestion ? resultByQuestion.get(selectedQuestion) : undefined;
-  const selectedContent = parseQuestionContent(selectedAnalysis?.textContent ?? "");
+  const selectedContent = structureQuestionContent(selectedAnalysis?.textContent ?? "");
+  const selectedIndex = selectedQuestion ? questionNumbers.indexOf(selectedQuestion) : -1;
+  const previousQuestion = selectedIndex > 0 ? questionNumbers[selectedIndex - 1] : null;
+  const nextQuestion = selectedIndex >= 0 && selectedIndex < questionNumbers.length - 1
+    ? questionNumbers[selectedIndex + 1]
+    : null;
 
   return (
     <div className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 lg:px-8">
@@ -349,44 +385,105 @@ export function ExamResultView({ examId }: ExamResultViewProps) {
 
       {selectedQuestion ? (
         <Card className="overflow-hidden">
-          <div className="flex flex-col gap-2 border-b border-border bg-surface-muted px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground">{selectedQuestion}</span>
-              <div>
-                <h2 className="text-lg font-bold">Detalhe da questao</h2>
-                <p className="text-sm text-slate-600">{resultLabel(selectedResult)}</p>
+          <div className="border-b border-border bg-surface-muted px-5 py-4 sm:px-6">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground">{selectedQuestion}</span>
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold text-slate-900">Questao {selectedQuestion} de {questionNumbers.length}</h2>
+                  <p className="mt-0.5 text-sm text-slate-600">
+                    Materia: <strong className="font-semibold text-primary">{selectedAnalysis?.discipline ?? "Classificando..."}</strong>
+                  </p>
+                  <p className="mt-0.5 text-sm text-slate-600">
+                    Assunto: <strong className="font-semibold text-slate-900">{selectedAnalysis?.topic ?? "Em identificacao"}</strong>
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  title="Questao anterior"
+                  aria-label="Questao anterior"
+                  disabled={!previousQuestion}
+                  onClick={() => previousQuestion && setSelectedQuestion(previousQuestion)}
+                  className="flex h-10 w-10 items-center justify-center rounded-md border border-border bg-surface text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  title="Proxima questao"
+                  aria-label="Proxima questao"
+                  disabled={!nextQuestion}
+                  onClick={() => nextQuestion && setSelectedQuestion(nextQuestion)}
+                  className="flex h-10 w-10 items-center justify-center rounded-md border border-border bg-surface text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
               </div>
             </div>
-            {classifying ? <span className="text-sm font-medium text-primary">Classificando conteudos...</span> : null}
+            {classifying ? <p className="mt-3 text-sm font-medium text-primary">Revisando a classificacao dos conteudos...</p> : null}
           </div>
-          <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_290px] lg:p-6">
-            <div className="min-w-0">
+          <div className="grid gap-7 p-5 lg:grid-cols-[minmax(0,1fr)_280px] lg:p-7">
+            <article className="min-w-0">
+              {selectedContent.associatedText ? (
+                <section className="mb-7 border-l-4 border-primary/40 bg-slate-50 px-4 py-4 sm:px-5">
+                  <div className="mb-3 flex items-center gap-2 text-sm font-bold text-primary">
+                    <FileText className="h-4 w-4" /> Texto associado
+                  </div>
+                  <p className="whitespace-pre-wrap text-sm leading-7 text-slate-800 sm:text-base">
+                    {selectedContent.associatedText}
+                  </p>
+                </section>
+              ) : null}
               <p className="text-sm font-semibold text-slate-600">Enunciado</p>
-              <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-900 sm:text-base">
-                {selectedContent.stem || "O texto desta questao nao ficou disponivel na importacao."}
+              <p className="mt-2 whitespace-pre-wrap text-base leading-7 text-slate-900">
+                {selectedContent.statement || "O texto desta questao nao ficou disponivel na importacao."}
               </p>
               {selectedContent.options.length ? (
                 <ol className="mt-5 space-y-3">
-                  {selectedContent.options.map((option) => (
-                    <li key={option.label} className="flex gap-3 rounded-md border border-border p-3 text-sm leading-6">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/5 font-bold text-primary">{option.label}</span>
-                      <span>{option.text}</span>
-                    </li>
-                  ))}
+                  {selectedContent.options.map((option) => {
+                    const isOfficial = option.label === selectedResult?.correctAnswer;
+                    const isUserAnswer = option.label === selectedResult?.userAnswer;
+                    return (
+                      <li
+                        key={option.label}
+                        className={cn(
+                          "flex gap-3 rounded-md border p-3 text-sm leading-6 sm:p-4 sm:text-base",
+                          isOfficial ? "border-green-300 bg-green-50" : "border-border bg-surface",
+                          isUserAnswer && !isOfficial && "border-red-300 bg-red-50"
+                        )}
+                      >
+                        <span className={cn(
+                          "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-bold",
+                          isOfficial ? "border-green-500 bg-green-600 text-white" : "border-primary/30 text-primary",
+                          isUserAnswer && !isOfficial && "border-red-500 bg-red-600 text-white"
+                        )}>{option.label}</span>
+                        <span className="min-w-0">{option.text}</span>
+                      </li>
+                    );
+                  })}
                 </ol>
-              ) : null}
-            </div>
-            <aside className="space-y-4 border-t border-border pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
-              <QuestionFact label="Sua resposta" value={selectedResult?.userAnswer ?? "Em branco"} />
-              <QuestionFact label="Gabarito oficial" value={selectedResult?.correctAnswer ?? "Ainda nao identificado"} />
-              <QuestionFact label="Resultado" value={resultLabel(selectedResult)} />
-              <div className="border-t border-border pt-4">
-                <p className="text-sm font-semibold text-slate-600">Conteudo</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <ContentTag>{selectedAnalysis?.discipline ?? "Aguardando classificacao"}</ContentTag>
-                  {selectedAnalysis?.topic ? <ContentTag>{selectedAnalysis.topic}</ContentTag> : null}
-                  {selectedAnalysis?.subtopic ? <ContentTag>{selectedAnalysis.subtopic}</ContentTag> : null}
+              ) : (
+                <p className="mt-5 text-sm text-slate-600">As alternativas nao puderam ser separadas com seguranca. O PDF original continua disponivel em Revisar no PDF.</p>
+              )}
+            </article>
+            <aside className="space-y-5 border-t border-border pt-6 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
+              <div>
+                <h3 className="font-bold text-slate-900">Correcao</h3>
+                <div className="mt-4 space-y-4">
+                  <QuestionFact label="Sua resposta" value={selectedResult?.userAnswer ?? "Em branco"} />
+                  <QuestionFact label="Gabarito oficial" value={selectedResult?.correctAnswer ?? "Ainda nao identificado"} />
+                  <QuestionFact label="Resultado" value={resultLabel(selectedResult)} />
                 </div>
+              </div>
+              <div className="border-t border-border pt-5">
+                <h3 className="font-bold text-slate-900">Conteudo da questao</h3>
+                <dl className="mt-4 space-y-4">
+                  <QuestionFact label="Materia" value={selectedAnalysis?.discipline ?? "Em classificacao"} />
+                  <QuestionFact label="Assunto" value={selectedAnalysis?.topic ?? "Em classificacao"} />
+                  {selectedAnalysis?.subtopic ? <QuestionFact label="Subassunto" value={selectedAnalysis.subtopic} /> : null}
+                </dl>
               </div>
             </aside>
           </div>
@@ -465,10 +562,6 @@ function QuestionFact({ label, value }: { label: string; value: string }) {
       <p className="mt-1 text-lg font-bold text-slate-900">{value}</p>
     </div>
   );
-}
-
-function ContentTag({ children }: { children: ReactNode }) {
-  return <span className="rounded-md bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">{children}</span>;
 }
 
 function ContentProgress({ label, value, detail }: { label: string; value: number; detail: string }) {

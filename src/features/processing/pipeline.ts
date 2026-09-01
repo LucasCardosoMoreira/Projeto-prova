@@ -4,6 +4,7 @@ import { extractPdfText, renderPdfPageImages, type ExtractedPdfDocument } from "
 import { detectExamFromPdf, type DetectionResult } from "./exam-detector";
 import { extractAnswerKeyFromPdf, type ExtractedAnswerKey } from "./answer-key-extractor";
 import { extractQuestionsFromPdf } from "./question-extractor";
+import { buildQuestionAnalysisText, inferQuestionClassification } from "./question-content";
 
 export interface ProcessingProgress {
   step: ProcessingStep;
@@ -154,20 +155,27 @@ export async function processExamFiles(
   stepLogs.push(`${extractedQuestions.length}/${detection.metadata.questionCount} enunciados mapeados para o relatório`);
 
   const now = new Date().toISOString();
-  let questionAnalyses: QuestionAnalysis[] = extractedQuestions.map((question) => ({
-    id: crypto.randomUUID(),
-    examId: "",
-    questionNumber: question.number,
-    pageStart: question.pageStart,
-    pageEnd: question.pageEnd,
-    textContent: question.text,
-    discipline: null,
-    topic: null,
-    subtopic: null,
-    classificationConfidence: null,
-    classificationSource: "local",
-    createdAt: now
-  }));
+  let questionAnalyses: QuestionAnalysis[] = extractedQuestions.map((question) => {
+    const localClassification = inferQuestionClassification(
+      question.number,
+      buildQuestionAnalysisText(question.text)
+    );
+
+    return {
+      id: crypto.randomUUID(),
+      examId: "",
+      questionNumber: question.number,
+      pageStart: question.pageStart,
+      pageEnd: question.pageEnd,
+      textContent: question.text,
+      discipline: localClassification.discipline,
+      topic: localClassification.topic,
+      subtopic: localClassification.subtopic,
+      classificationConfidence: localClassification.confidence,
+      classificationSource: "local",
+      createdAt: now
+    };
+  });
 
   // Se houver provedores configurados, aplica o consenso sem substituir evidência do PDF.
   try {
@@ -187,7 +195,10 @@ export async function processExamFiles(
         versionHint: detection.detectedVersion,
         positionHint: detection.metadata.positionName,
         pageImages,
-        questions: extractedQuestions.map((question) => ({ number: question.number, text: question.text }))
+        questions: extractedQuestions.map((question) => ({
+          number: question.number,
+          text: buildQuestionAnalysisText(question.text)
+        }))
       })
     });
 

@@ -10,7 +10,7 @@ export interface ExtractedQuestion {
 // Alguns PDFs têm o mapa de fontes incompleto e PDF.js devolve "QUEST�O".
 // O caractere de substituição é tratado como um acento desconhecido, não como
 // ausência de marcador da questão.
-const QUESTION_MARKER = /\b(?:quest(?:[aã\uFFFD])o|q\.)\s*(\d{1,3})\s*(?:[-.:]|\u2013)?/gi;
+const QUESTION_MARKER = /(?:^|\n)\s*(?:quest(?:[aã\uFFFD])o|q\.)\s*(\d{1,3})\s*(?:[-.:]|\u2013)?/gim;
 const CEBRASPE_ITEM_MARKER = /(?:^|\n)\s*(\d{1,3})\s+(?=[A-Z\u00C0-\u00DC])/gm;
 
 /**
@@ -47,7 +47,12 @@ export function extractQuestionsFromPdf(document: ExtractedPdfDocument, expected
         number: match.number,
         pageStart: match.pageStart,
         pageEnd,
-        text: source.slice(match.start, end).replace(/\s+/g, " ").trim()
+        text: source
+          .slice(match.start, end)
+          .replace(/[ \t]+/g, " ")
+          .replace(/ *\n */g, "\n")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim()
       };
     })
     .filter((question) => question.text.length > 20);

@@ -273,8 +273,10 @@ async function pullCloudState(): Promise<{ pulled: number; downloadedFiles: numb
   }).filter((result) => Boolean(result.attemptId) && shouldWrite("result", result.examResultId)) as OfflineQuestionResult[];
   const syncedAnalyses = (questionsResult.data ?? []).map((question) => ({
     id: question.id, examId: question.exam_id, questionNumber: question.number, pageStart: question.page_start, pageEnd: question.page_end,
-    textContent: question.text_content ?? "", discipline: null, topic: null, subtopic: null,
-    classificationConfidence: question.classification_confidence, classificationSource: question.classification_confidence ? ("ai" as const) : ("local" as const),
+    textContent: question.text_content ?? "", discipline: question.classification_discipline ?? null,
+    topic: question.classification_topic ?? null, subtopic: question.classification_subtopic ?? null,
+    classificationConfidence: question.classification_confidence,
+    classificationSource: question.classification_source === "ai" ? ("ai" as const) : ("local" as const),
     createdAt: question.created_at, syncStatus: "synced" as const
   })) as OfflineQuestionAnalysis[];
   const syncedErrorNotebookItems = (errorNotebookResult.data ?? []).filter((item) => shouldWrite("error_notebook_item", item.id)).map((item) => ({
@@ -451,7 +453,11 @@ async function pushItem(entity: string, payload: unknown, userId: string) {
       page_start: question.pageStart,
       page_end: question.pageEnd,
       text_content: question.textContent,
+      classification_discipline: question.discipline,
+      classification_topic: question.topic,
+      classification_subtopic: question.subtopic,
       classification_confidence: question.classificationConfidence,
+      classification_source: question.classificationSource,
       created_at: question.createdAt
     });
 
