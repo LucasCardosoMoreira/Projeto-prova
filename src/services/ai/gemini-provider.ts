@@ -1,5 +1,5 @@
 import type { AnswerKeyItem, ExamMetadataDraft } from "@/types/domain";
-import type { AIProvider } from "./types";
+import type { AIProvider, AiPageImage } from "./types";
 
 interface GeminiResponse {
   candidates?: Array<{
@@ -26,13 +26,16 @@ export class GeminiProvider implements AIProvider {
     this.baseUrl = "https://generativelanguage.googleapis.com/v1beta/models";
   }
 
-  private async callGemini(prompt: string, jsonSchema?: boolean): Promise<string> {
+  private async callGemini(prompt: string, jsonSchema?: boolean, pageImages: AiPageImage[] = []): Promise<string> {
     const url = `${this.baseUrl}/${this.model}:generateContent?key=${this.apiKey}`;
 
     const body: Record<string, unknown> = {
       contents: [
         {
-          parts: [{ text: prompt }]
+          parts: [
+            { text: prompt },
+            ...pageImages.slice(0, 2).map((image) => ({ inlineData: { mimeType: image.mimeType, data: image.data } }))
+          ]
         }
       ],
       generationConfig: {
@@ -66,12 +69,12 @@ export class GeminiProvider implements AIProvider {
     return candidateText;
   }
 
-  async identifyExamMetadata(input: { text: string; fileName: string; corpusContext?: string }): Promise<ExamMetadataDraft> {
+  async identifyExamMetadata(input: { text: string; fileName: string; corpusContext?: string; pageImages?: AiPageImage[] }): Promise<ExamMetadataDraft> {
     const prompt = `Você é um assistente especialista em concursos públicos brasileiros.
 Analise o texto extraído da prova de concurso público e o nome do arquivo "${input.fileName}".
 O PDF pode conter o caractere "�" no lugar de letras acentuadas. Trate-o como acento ilegível quando a palavra e o contexto forem evidentes, por exemplo "MUNIC�PIO" = "MUNICÍPIO" e "QUEST�O" = "QUESTÃO". Não descarte um cabeçalho por esse motivo.
 
-Prioridade de evidência: capa/cabeçalho da prova > texto destacado em caixa alta > nome do arquivo > referências bibliográficas e datas de acesso. O campo year é o ano da edição do concurso no cabeçalho, não data de prova, publicação, assinatura ou acesso. O cargo pode aparecer isolado em caixa alta no fim da capa. A banca pode aparecer como sigla, por exemplo "IV/UFG".
+Prioridade de evidência: imagem da capa/cabeçalho anexada > texto destacado em caixa alta > nome do arquivo > referências bibliográficas e datas de acesso. O campo year é o ano da edição do concurso no cabeçalho, não data de prova, publicação, assinatura ou acesso. O cargo pode aparecer isolado em caixa alta no fim da capa. A banca pode aparecer como sigla, por exemplo "IV/UFG". Nunca retorne fragmentos como "S DO QUADRO" ou palavras soltas: quando o nome completo não estiver legível, use null.
 ${input.corpusContext ? `\n${input.corpusContext}\n` : ""}
 Identifique e retorne estritamente um JSON com a seguinte estrutura:
 
@@ -93,7 +96,7 @@ Identifique e retorne estritamente um JSON com a seguinte estrutura:
 Texto da prova (primeiras páginas e trechos):
 ${input.text.slice(0, 15000)}`;
 
-    const rawJson = await this.callGemini(prompt, true);
+    const rawJson = await this.callGemini(prompt, true, input.pageImages);
     return JSON.parse(rawJson) as ExamMetadataDraft;
   }
 

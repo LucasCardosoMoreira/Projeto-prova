@@ -244,9 +244,9 @@ export function PdfPageCanvas({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         style={{
-          // No modo de navegação, o PDF pode ser arrastado em qualquer direção
-          // e ampliado por gesto. Ferramentas de desenho mantêm o toque no canvas.
-          touchAction: tool === "selection" ? "pan-x pan-y pinch-zoom" : "none",
+          // No modo de navegacao, o PDF pode ser arrastado nas duas direcoes.
+          // O zoom e exclusivo dos controles do PDF, sem ampliar a pagina inteira.
+          touchAction: tool === "selection" ? "pan-x pan-y" : "none",
           cursor: tool === "selection" ? "default" : tool === "eraser" ? "cell" : "crosshair"
         }}
       />

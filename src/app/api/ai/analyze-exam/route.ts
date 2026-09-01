@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { buildBoardRecognitionContext } from "@/features/processing/board-profiles";
 import type { AnswerFormat, AnswerKeyItem } from "@/types/domain";
 import { createConsensus, type ProviderAnalysis } from "@/services/ai/consensus";
-import { getConfiguredAIProviders } from "@/services/ai/types";
+import { getConfiguredAIProviders, type AiPageImage } from "@/services/ai/types";
 
 export async function POST(request: Request) {
   try {
@@ -28,6 +28,7 @@ export async function POST(request: Request) {
       versionHint?: string | null;
       positionHint?: string | null;
       questions?: Array<{ number: number; text: string }>;
+      pageImages?: AiPageImage[];
     };
 
     if (!body.examText && !body.answerKeyText && !body.questions?.length) {
@@ -46,7 +47,12 @@ export async function POST(request: Request) {
     const jobs = await Promise.all(providers.map(async ({ name, provider }) => {
       try {
         const metadata = body.examText
-          ? await provider.identifyExamMetadata({ text: body.examText, fileName: body.fileName || "prova.pdf", corpusContext })
+          ? await provider.identifyExamMetadata({
+              text: body.examText,
+              fileName: body.fileName || "prova.pdf",
+              corpusContext,
+              pageImages: body.pageImages?.filter((image) => image.mimeType === "image/jpeg" && image.data.length <= 1_500_000).slice(0, 2)
+            })
           : null;
         const questionCount = body.questionCount || metadata?.questionCount || 50;
         const answerKeyItems = body.answerKeyText

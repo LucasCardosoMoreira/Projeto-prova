@@ -1,6 +1,6 @@
 import type { AnswerKeyItem, ExamMetadataDraft, ProcessingStep, QuestionAnalysis } from "@/types/domain";
 import { inferExamMetadataFromFileName } from "@/utils/files";
-import { extractPdfText } from "./pdf-extractor";
+import { extractPdfText, renderPdfPageImages, type ExtractedPdfDocument } from "./pdf-extractor";
 import { detectExamFromPdf, type DetectionResult } from "./exam-detector";
 import { extractAnswerKeyFromPdf, type ExtractedAnswerKey } from "./answer-key-extractor";
 import { extractQuestionsFromPdf } from "./question-extractor";
@@ -47,6 +47,40 @@ function mergeAiAnswerKeyWithPdfFallback(
   });
 }
 
+function isCompleteMetadataValue(value: unknown) {
+  if (typeof value !== "string") return false;
+  const normalized = value.trim().replace(/\s+/g, " ");
+  if (normalized.length < 3 || /^.{1}\s+do\b/i.test(normalized) || /\bdo quadro\b/i.test(normalized)) return false;
+  return (normalized.match(/[A-Za-z\u00c0-\u024f]{2,}/g) ?? []).length > 0;
+}
+
+function mergeMetadataSafely(
+  local: ExamMetadataDraft,
+  aiMetadata: Partial<ExamMetadataDraft> | null | undefined,
+  isNativeTextReliable: boolean
+): ExamMetadataDraft {
+  if (!aiMetadata) return local;
+  if (isNativeTextReliable) {
+    return { ...local, ...aiMetadata, questionCount: aiMetadata.questionCount || local.questionCount };
+  }
+
+  return {
+    ...local,
+    title: isCompleteMetadataValue(aiMetadata.title) ? aiMetadata.title as string : local.title,
+    organization: local.organization ?? (isCompleteMetadataValue(aiMetadata.organization) ? aiMetadata.organization as string : null),
+    contestName: local.contestName ?? (isCompleteMetadataValue(aiMetadata.contestName) ? aiMetadata.contestName as string : null),
+    positionName: local.positionName ?? (isCompleteMetadataValue(aiMetadata.positionName) ? aiMetadata.positionName as string : null),
+    year: local.year ?? aiMetadata.year ?? null,
+    boardName: local.boardName ?? (isCompleteMetadataValue(aiMetadata.boardName) ? aiMetadata.boardName as string : null),
+    questionCount: local.questionCount || aiMetadata.questionCount || 50,
+    versionName: local.versionName || aiMetadata.versionName || "Tipo A",
+    versionCode: local.versionCode || aiMetadata.versionCode || "A",
+    metadataConfidence: Math.min(local.metadataConfidence, 0.7),
+    versionConfidence: local.versionConfidence,
+    answerKeyConfidence: local.answerKeyConfidence
+  };
+}
+
 /**
  * Pipeline completo de processamento real dos PDFs de prova e gabarito.
  * Extrai o texto nativo com PDF.js e identifica metadados, bancas, questões e respostas.
@@ -62,8 +96,8 @@ export async function processExamFiles(
   onProgress?.("extracting_text", 28, "Lendo texto da prova e do gabarito...");
   stepLogs.push("Iniciando extração textual com PDF.js");
 
-  let examDoc;
-  let answerKeyDoc;
+  let examDoc: ExtractedPdfDocument;
+  let answerKeyDoc: ExtractedPdfDocument;
 
   try {
     const [eDoc, aDoc] = await Promise.all([
@@ -75,8 +109,13 @@ export async function processExamFiles(
     stepLogs.push(`Texto extraído: ${examDoc.numPages} páginas da prova, ${answerKeyDoc.numPages} do gabarito`);
   } catch (error) {
     stepLogs.push("Aviso: Falha na extração de texto do PDF, usando fallback por nome");
-    examDoc = { numPages: 1, fullText: "", pages: [] };
-    answerKeyDoc = { numPages: 1, fullText: "", pages: [] };
+    examDoc = { numPages: 1, fullText: "", textQuality: { score: 0, reliable: false }, pages: [] };
+    answerKeyDoc = { numPages: 1, fullText: "", textQuality: { score: 0, reliable: false }, pages: [] };
+  }
+
+  const nativeTextReliable = examDoc.textQuality?.reliable ?? true;
+  if (!nativeTextReliable) {
+    stepLogs.push("Aviso: a fonte do PDF nao possui texto confiavel; a IA vai conferir a imagem do cabecalho");
   }
 
   // Etapa 2 & 3: Detecção de Metadados (Banca, Órgão, Cargo, Ano, Questões)
@@ -132,6 +171,9 @@ export async function processExamFiles(
 
   // Se houver provedores configurados, aplica o consenso sem substituir evidência do PDF.
   try {
+    const pageImages = !nativeTextReliable
+      ? await renderPdfPageImages(examFile).catch(() => [])
+      : [];
     const aiResponse = await fetch("/api/ai/analyze-exam", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -144,6 +186,7 @@ export async function processExamFiles(
         answerFormat: detection.answerFormat,
         versionHint: detection.detectedVersion,
         positionHint: detection.metadata.positionName,
+        pageImages,
         questions: extractedQuestions.map((question) => ({ number: question.number, text: question.text }))
       })
     });
@@ -192,11 +235,7 @@ export async function processExamFiles(
         onProgress?.("completed", 100, "Processamento com IA concluído!");
 
         return {
-          metadata: {
-            ...detection.metadata,
-            ...(aiData.metadata ?? {}),
-            questionCount: aiData.metadata?.questionCount || detection.metadata.questionCount
-          },
+          metadata: mergeMetadataSafely(detection.metadata, aiData.metadata, nativeTextReliable),
           answerKeyItems: mergeAiAnswerKeyWithPdfFallback(extractedKey.items, aiData.answerKeyItems),
           detection,
           extractedKey,

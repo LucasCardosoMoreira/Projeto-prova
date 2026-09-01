@@ -83,7 +83,7 @@ export function PdfReviewWorkspace({ examId }: { examId: string }) {
     async function openPdf() {
       const pdfjs = await import("pdfjs-dist");
       pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
-      loadingTask = pdfjs.getDocument({ url });
+      loadingTask = pdfjs.getDocument({ url, disableFontFace: false, useSystemFonts: true });
       const document = await loadingTask.promise;
       if (!cancelled) setPdf(document);
     }

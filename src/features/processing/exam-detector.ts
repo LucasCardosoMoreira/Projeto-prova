@@ -33,30 +33,31 @@ export function detectExamFromPdf(
     .slice(0, 4)
     .map((p) => p.text)
     .join("\n");
+  const metadataText = (examDoc.textQuality?.reliable ?? true) ? (firstPagesText || fullText) : "";
 
   // Fallback baseado no nome do arquivo
   const fallback = inferExamMetadataFromFileName(examFileName, answerKeyFileName);
 
   // 1. Detectar Banca
-  const boardDetection = detectBoard(firstPagesText || fullText) ?? detectBoard(examFileName) ?? {
+  const boardDetection = detectBoard(metadataText) ?? detectBoard(examFileName) ?? {
     name: fallback.boardName,
     confidence: fallback.boardName ? 0.4 : 0.1
   };
 
   // 2. Detectar Órgão / Concurso
-  const orgDetection = detectOrganization(firstPagesText || fullText) ?? {
+  const orgDetection = detectOrganization(metadataText) ?? {
     name: fallback.organization,
     confidence: fallback.organization ? 0.5 : 0.1
   };
 
   // 3. Detectar Cargo
-  const positionDetection = detectPosition(firstPagesText || fullText) ?? {
+  const positionDetection = detectPosition(metadataText) ?? {
     name: fallback.positionName,
     confidence: fallback.positionName ? 0.5 : 0.1
   };
 
   // 4. Detectar Ano
-  const yearDetection = detectYear(firstPagesText || fullText) ?? {
+  const yearDetection = detectYear(metadataText) ?? {
     year: fallback.year,
     confidence: fallback.year ? 0.6 : 0.1
   };
@@ -65,7 +66,7 @@ export function detectExamFromPdf(
   const questionCountDetection = detectQuestionCount(examDoc);
 
   // 6. Detectar Versão / Caderno / Tipo
-  const versionDetection = detectVersion(firstPagesText || fullText) ?? {
+  const versionDetection = detectVersion(metadataText) ?? {
     name: fallback.versionName || "Tipo A",
     code: fallback.versionCode || "A",
     confidence: 0.3
@@ -206,7 +207,12 @@ function detectPosition(text: string): { name: string; confidence: number } | nu
 
   if (labelMatch) {
     const candidate = labelMatch[1].split(/\n|\t|;|\(|\.|\d{2,}/)[0].trim();
-    if (candidate.length > 3 && !/concurso|prova|caderno|instru/i.test(candidate)) {
+    if (
+      candidate.length > 5 &&
+      !/concurso|prova|caderno|instru|\bdo quadro\b/i.test(candidate) &&
+      !/^.{1}\s+do\b/i.test(candidate) &&
+      (candidate.match(/[A-Za-z\u00c0-\u024f]{2,}/g) ?? []).length >= 2
+    ) {
       return { name: candidate, confidence: 0.88 };
     }
   }

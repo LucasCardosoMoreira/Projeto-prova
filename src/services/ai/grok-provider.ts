@@ -1,5 +1,5 @@
 import type { AnswerKeyItem, ExamMetadataDraft } from "@/types/domain";
-import type { AIProvider, QuestionClassification } from "./types";
+import type { AIProvider, AiPageImage, QuestionClassification } from "./types";
 
 interface GrokResponse {
   choices?: Array<{ message?: { content?: string | null } }>;
@@ -12,7 +12,7 @@ export class GrokProvider implements AIProvider {
     private readonly model = "grok-4.6"
   ) {}
 
-  private async callGrok(prompt: string, json = true): Promise<string> {
+  private async callGrok(prompt: string, json = true, pageImages: AiPageImage[] = []): Promise<string> {
     const response = await fetch("https://api.x.ai/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -26,7 +26,15 @@ export class GrokProvider implements AIProvider {
             role: "system",
             content: "Você extrai dados de concursos públicos brasileiros com rigor. PDFs podem conter o caractere � no lugar de acentos e tabelas quebradas. Trate � como acento ilegível quando o contexto for claro. Para gabaritos tabulares, preserve rigorosamente a posição de cada célula, incluindo X e asteriscos. Não invente dados ausentes."
           },
-          { role: "user", content: prompt }
+          {
+            role: "user",
+            content: pageImages.length
+              ? [
+                  { type: "text", text: prompt },
+                  ...pageImages.slice(0, 2).map((image) => ({ type: "image_url", image_url: { url: `data:${image.mimeType};base64,${image.data}` } }))
+                ]
+              : prompt
+          }
         ],
         temperature: 0.1,
         max_tokens: 8192,
@@ -44,8 +52,8 @@ export class GrokProvider implements AIProvider {
     return content;
   }
 
-  async identifyExamMetadata(input: { text: string; fileName: string; corpusContext?: string }): Promise<ExamMetadataDraft> {
-    const raw = await this.callGrok(`Analise o texto de uma prova de concurso e o arquivo "${input.fileName}". Retorne somente este objeto JSON: {"title":string,"organization":string|null,"contestName":string|null,"positionName":string|null,"year":number|null,"boardName":string|null,"questionCount":number,"versionName":string,"versionCode":string,"metadataConfidence":number,"versionConfidence":number,"answerKeyConfidence":number}. Use null quando não houver evidência e confiança entre 0 e 1. Priorize capa e cabeçalho, aceite � como acento ilegível quando a palavra for evidente, identifique cargo em caixa alta e siglas de banca. year deve ser o ano da edição do concurso no cabeçalho, não data de prova/publicação/acesso. ${input.corpusContext ?? ""} Texto: ${input.text.slice(0, 15000)}`);
+  async identifyExamMetadata(input: { text: string; fileName: string; corpusContext?: string; pageImages?: AiPageImage[] }): Promise<ExamMetadataDraft> {
+    const raw = await this.callGrok(`Analise o texto, as imagens da capa/cabecalho quando anexadas e o arquivo "${input.fileName}". Retorne somente este objeto JSON: {"title":string,"organization":string|null,"contestName":string|null,"positionName":string|null,"year":number|null,"boardName":string|null,"questionCount":number,"versionName":string,"versionCode":string,"metadataConfidence":number,"versionConfidence":number,"answerKeyConfidence":number}. Use null quando não houver evidência e confiança entre 0 e 1. Priorize a imagem da capa/cabecalho, depois texto destacado e nome do arquivo. Aceite � como acento ilegível somente quando a palavra completa for evidente. Nunca devolva fragmentos como "S DO QUADRO" ou palavras soltas como cargo. year deve ser o ano da edição do concurso no cabeçalho, não data de prova/publicação/acesso. ${input.corpusContext ?? ""} Texto: ${input.text.slice(0, 15000)}`, true, input.pageImages);
     return JSON.parse(raw) as ExamMetadataDraft;
   }
 

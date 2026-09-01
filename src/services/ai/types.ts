@@ -10,13 +10,19 @@ export interface QuestionClassification {
   confidence: number;
 }
 
+export interface AiPageImage {
+  pageNumber: number;
+  data: string;
+  mimeType: "image/jpeg";
+}
+
 export interface ConfiguredAIProvider {
   name: AIProviderName;
   provider: AIProvider;
 }
 
 export interface AIProvider {
-  identifyExamMetadata(input: { text: string; fileName: string; corpusContext?: string }): Promise<ExamMetadataDraft>;
+  identifyExamMetadata(input: { text: string; fileName: string; corpusContext?: string; pageImages?: AiPageImage[] }): Promise<ExamMetadataDraft>;
   detectExamVersions(input: { text: string }): Promise<Array<{ name: string; code: string; confidence: number }>>;
   extractAnswerKey(input: { text: string; questionCount: number; corpusContext?: string }): Promise<AnswerKeyItem[]>;
   classifyQuestion(input: { text: string }): Promise<{

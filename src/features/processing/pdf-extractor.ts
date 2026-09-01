@@ -3,23 +3,38 @@
 export interface ExtractedPdfDocument {
   numPages: number;
   fullText: string;
+  textQuality?: {
+    score: number;
+    reliable: boolean;
+  };
   pages: Array<{
     pageNumber: number;
     text: string;
+    qualityScore?: number;
   }>;
+}
+
+export interface PdfPageImage {
+  pageNumber: number;
+  data: string;
+  mimeType: "image/jpeg";
 }
 
 type PdfJsModule = {
   GlobalWorkerOptions: {
     workerSrc: string;
   };
-  getDocument: (options: { data: ArrayBuffer } | { url: string }) => {
+  getDocument: (options: Record<string, unknown>) => {
     promise: Promise<{
       numPages: number;
       getPage: (pageNum: number) => Promise<{
         getTextContent: () => Promise<{
           items: Array<{ str?: string; transform?: number[] }>;
         }>;
+        getViewport: (options: { scale: number }) => { width: number; height: number };
+        render: (options: { canvas: HTMLCanvasElement; canvasContext: CanvasRenderingContext2D; viewport: unknown }) => {
+          promise: Promise<void>;
+        };
       }>;
       destroy?: () => Promise<void>;
     }>;
@@ -59,6 +74,16 @@ function normalizePdfText(value: string) {
     .trim();
 }
 
+function getTextQuality(value: string) {
+  const compact = value.replace(/\s/g, "");
+  if (compact.length < 40) return 0;
+
+  const readable = (compact.match(/[A-Za-z\u00c0-\u024f0-9.,;:!?()\[\]\/\\'"\-]/g) ?? []).length;
+  const replacement = (compact.match(/[\uFFFD#]/g) ?? []).length;
+  const score = Math.max(0, Math.min(1, (readable / compact.length) - (replacement / compact.length) * 2));
+  return Math.round(score * 100) / 100;
+}
+
 /**
  * Extrai todo o conteúdo textual nativo do PDF página a página usando PDF.js.
  */
@@ -68,13 +93,13 @@ export async function extractPdfText(file: File, maxPages = 120): Promise<Extrac
   const pdfjs = (await import("pdfjs-dist")) as unknown as PdfJsModule;
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
 
-  const loadingTask = pdfjs.getDocument({ data: arrayBuffer });
+  const loadingTask = pdfjs.getDocument({ data: arrayBuffer, disableFontFace: false, useSystemFonts: true });
   const doc = await loadingTask.promise;
 
   const totalPages = doc.numPages;
   const pagesToExtract = Math.min(totalPages, maxPages);
 
-  const pages: Array<{ pageNumber: number; text: string }> = [];
+  const pages: Array<{ pageNumber: number; text: string; qualityScore: number }> = [];
 
   for (let pageNum = 1; pageNum <= pagesToExtract; pageNum++) {
     try {
@@ -97,7 +122,8 @@ export async function extractPdfText(file: File, maxPages = 120): Promise<Extrac
 
       pages.push({
         pageNumber: pageNum,
-        text: pageText
+        text: pageText,
+        qualityScore: getTextQuality(pageText)
       });
     } catch {
       // Continua se uma página específica falhar
@@ -105,6 +131,9 @@ export async function extractPdfText(file: File, maxPages = 120): Promise<Extrac
   }
 
   const fullText = pages.map((p) => p.text).join("\n\n");
+  const qualityScore = pages.length
+    ? Math.round((pages.reduce((sum, page) => sum + page.qualityScore, 0) / pages.length) * 100) / 100
+    : 0;
 
   if (doc.destroy) {
     await doc.destroy().catch(() => undefined);
@@ -113,6 +142,51 @@ export async function extractPdfText(file: File, maxPages = 120): Promise<Extrac
   return {
     numPages: totalPages,
     fullText,
+    textQuality: {
+      score: qualityScore,
+      reliable: qualityScore >= 0.78
+    },
     pages
   };
+}
+
+/**
+ * Cria imagens leves das primeiras paginas quando a camada textual do PDF nao
+ * representa o documento com fidelidade. Elas sao usadas apenas pela IA no
+ * momento da importacao e nao sao armazenadas.
+ */
+export async function renderPdfPageImages(file: File, maxPages = 2): Promise<PdfPageImage[]> {
+  if (typeof document === "undefined") return [];
+
+  const pdfjs = (await import("pdfjs-dist")) as unknown as PdfJsModule;
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
+  const loadingTask = pdfjs.getDocument({ data: await file.arrayBuffer(), disableFontFace: false, useSystemFonts: true });
+  const doc = await loadingTask.promise;
+  const images: PdfPageImage[] = [];
+
+  try {
+    for (let pageNumber = 1; pageNumber <= Math.min(doc.numPages, maxPages); pageNumber++) {
+      const page = await doc.getPage(pageNumber);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(1.4, 1000 / Math.max(baseViewport.width, 1));
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      if (!context) continue;
+
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      await page.render({ canvas, canvasContext: context, viewport }).promise;
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+      images.push({
+        pageNumber,
+        mimeType: "image/jpeg",
+        data: dataUrl.replace(/^data:image\/jpeg;base64,/, "")
+      });
+    }
+  } finally {
+    await doc.destroy?.().catch(() => undefined);
+  }
+
+  return images;
 }

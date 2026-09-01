@@ -112,7 +112,7 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
     async function openPdf() {
       const pdfjs = await import("pdfjs-dist");
       pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
-      loadingTask = pdfjs.getDocument({ url });
+      loadingTask = pdfjs.getDocument({ url, disableFontFace: false, useSystemFonts: true });
       const document = await loadingTask.promise;
       if (!cancelled) setPdf(document);
     }
@@ -284,11 +284,11 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
           <TopPill icon={<Timer size={18} />} label={formatElapsed(elapsedSeconds)} />
           <TopPill icon={<Save size={18} />} label={saveLabel} success={saveLabel === "Salvo"} />
-          <button className="hidden size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 lg:flex" onClick={() => setZoom((value) => Math.max(0.5, value - 0.15))} aria-label="Diminuir zoom" type="button">
+          <button className="flex size-10 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 sm:size-11" onClick={() => setZoom((value) => Math.max(0.5, value - 0.15))} aria-label="Diminuir zoom do PDF" type="button">
             <ZoomOut size={22} />
           </button>
-          <span className="hidden min-w-14 text-center text-sm font-bold text-slate-700 lg:inline">{Math.round(zoom * 100)}%</span>
-          <button className="hidden size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 lg:flex" onClick={() => setZoom((value) => Math.min(2.25, value + 0.15))} aria-label="Aumentar zoom" type="button">
+          <span className="hidden min-w-14 text-center text-sm font-bold text-slate-700 xl:inline">{Math.round(zoom * 100)}%</span>
+          <button className="flex size-10 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 sm:size-11" onClick={() => setZoom((value) => Math.min(2.25, value + 0.15))} aria-label="Aumentar zoom do PDF" type="button">
             <ZoomIn size={22} />
           </button>
           <button className="hidden size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 lg:flex" onClick={() => setSheetOpen((value) => !value)} aria-label="Alternar cartão-resposta" type="button">
@@ -305,7 +305,7 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
       </header>
 
       <div className="flex h-[calc(100dvh-64px)] overflow-hidden md:h-[calc(100dvh-56px)]">
-        <section className="relative flex-1 overflow-auto overscroll-contain px-2 pb-40 pt-3 sm:px-4 sm:pt-5 md:px-8 md:pb-32 md:pt-6" style={{ touchAction: "pan-x pan-y pinch-zoom" }}>
+        <section className="relative flex-1 overflow-auto overscroll-contain px-2 pb-40 pt-3 sm:px-4 sm:pt-5 md:px-8 md:pb-32 md:pt-6" style={{ touchAction: "pan-x pan-y" }}>
           <div className="mx-auto flex w-full flex-col items-center gap-5 md:gap-7">
             {pdf ? (
               pageNumbers.map((pageNumber) => (
