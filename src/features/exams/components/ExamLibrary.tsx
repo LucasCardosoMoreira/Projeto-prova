@@ -7,6 +7,7 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
 import { DeleteExamButton } from "@/features/exams/components/DeleteExamButton";
+import { StartExamButton } from "@/features/exams/components/StartExamButton";
 import { loadLocalExamSummaries, type ExamSummary } from "@/features/offline/local-db";
 import { synchronizeCloudState } from "@/features/offline/sync-queue";
 
@@ -90,7 +91,9 @@ export function ExamLibrary() {
                     </div>
                     <ButtonLink href={`/exams/${summary.exam.id}/attempt/${summary.attempt.id}`} icon={<ArrowRight size={19} />}>Continuar</ButtonLink>
                   </>
-                ) : null}
+                ) : (
+                  <StartExamButton examId={summary.exam.id} />
+                )}
                 <DeleteExamButton examId={summary.exam.id} examTitle={summary.exam.title} onDeleted={removeSummary} />
               </div>
             </div>

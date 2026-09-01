@@ -461,6 +461,39 @@ export async function createOfflineExam(input: {
   return { exam, attempt, examFile, answerKeyFile, version, answerKey, answerKeyItems, questionAnalyses };
 }
 
+/** Cria a primeira tentativa ao abrir uma prova sincronizada que ainda não possui uma. */
+export async function createOfflineAttempt(examId: string) {
+  const exam = await provalabDb.exams.get(examId);
+  if (!exam) throw new Error("Prova não encontrada neste dispositivo.");
+
+  const existing = await provalabDb.attempts.where("examId").equals(examId).last();
+  if (existing) return existing;
+
+  const now = new Date().toISOString();
+  const attempt: OfflineAttempt = {
+    id: crypto.randomUUID(),
+    examId,
+    userId: await getLocalOwnerId(),
+    status: "in_progress",
+    startedAt: now,
+    pausedAt: null,
+    finishedAt: null,
+    elapsedSeconds: 0,
+    currentPage: 1,
+    currentQuestion: 1,
+    createdAt: now,
+    updatedAt: now,
+    syncStatus: "queued"
+  };
+
+  await provalabDb.transaction("rw", provalabDb.attempts, provalabDb.syncQueue, async () => {
+    await provalabDb.attempts.put(attempt);
+    await queueSync("attempt", attempt.id, attempt);
+  });
+
+  return attempt;
+}
+
 export async function loadAttemptBundle(examId: string, attemptId: string): Promise<AttemptBundle | null> {
   const [exam, attempt] = await Promise.all([
     provalabDb.exams.get(examId),

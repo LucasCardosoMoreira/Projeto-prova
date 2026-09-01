@@ -5,6 +5,7 @@ import { ArrowRight, BarChart3, FileText } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
+import { StartExamButton } from "@/features/exams/components/StartExamButton";
 import { loadLocalExamSummaries, type ExamSummary } from "@/features/offline/local-db";
 import { synchronizeCloudState } from "@/features/offline/sync-queue";
 import type { ExamStatus } from "@/types/domain";
@@ -80,7 +81,7 @@ export function ExamDetailView({ examId }: { examId: string }) {
           ) : summary.attempt ? (
             <ButtonLink href={`/exams/${summary.exam.id}/attempt/${summary.attempt.id}`} icon={<ArrowRight size={18} />}>Continuar resolução</ButtonLink>
           ) : (
-            <ButtonLink href="/exams/new">Nova tentativa</ButtonLink>
+            <StartExamButton examId={summary.exam.id} label="Iniciar resolução" />
           )}
         </div>
       </Card>
