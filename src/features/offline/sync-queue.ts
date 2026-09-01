@@ -273,7 +273,7 @@ async function pullCloudState(): Promise<{ pulled: number; downloadedFiles: numb
   const syncedAnalyses = (questionsResult.data ?? []).map((question) => ({
     id: question.id, examId: question.exam_id, questionNumber: question.number, pageStart: question.page_start, pageEnd: question.page_end,
     textContent: question.text_content ?? "", discipline: null, topic: null, subtopic: null,
-    classificationConfidence: question.classification_confidence, classificationSource: (question.classification_confidence ? "ai" : "local") as const,
+    classificationConfidence: question.classification_confidence, classificationSource: question.classification_confidence ? ("ai" as const) : ("local" as const),
     createdAt: question.created_at, syncStatus: "synced" as const
   })) as OfflineQuestionAnalysis[];
   const syncedErrorNotebookItems = (errorNotebookResult.data ?? []).filter((item) => shouldWrite("error_notebook_item", item.id)).map((item) => ({
