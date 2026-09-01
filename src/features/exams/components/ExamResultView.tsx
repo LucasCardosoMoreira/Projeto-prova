@@ -20,7 +20,7 @@ import {
   saveQuestionClassifications,
   type LatestResultBundle
 } from "@/features/offline/local-db";
-import { synchronizeCloudState } from "@/features/offline/sync";
+import { synchronizeCloudState } from "@/features/offline/sync-queue";
 import { cn } from "@/utils/cn";
 
 type ExamResultViewProps = {
