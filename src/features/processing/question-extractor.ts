@@ -7,7 +7,10 @@ export interface ExtractedQuestion {
   text: string;
 }
 
-const QUESTION_MARKER = /\b(?:quest[aã]o|q\.)\s*(\d{1,3})\s*(?:[-.:]|\u2013)?/gi;
+// Alguns PDFs têm o mapa de fontes incompleto e PDF.js devolve "QUEST�O".
+// O caractere de substituição é tratado como um acento desconhecido, não como
+// ausência de marcador da questão.
+const QUESTION_MARKER = /\b(?:quest(?:[aã\uFFFD])o|q\.)\s*(\d{1,3})\s*(?:[-.:]|\u2013)?/gi;
 
 /**
  * Separa o texto nativo da prova em blocos de questao sem renderizar o gabarito

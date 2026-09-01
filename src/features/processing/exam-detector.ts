@@ -135,7 +135,7 @@ function detectBoard(text: string): { name: string; confidence: number } | null 
     { name: "FGV", regex: /\b(fgv\b|fundacao getulio vargas|fgv conhecimento)\b/i, confidence: 0.95 },
     { name: "FCC", regex: /\b(fundacao carlos chagas|fcc\b)\b/i, confidence: 0.95 },
     { name: "Vunesp", regex: /\b(vunesp\b|fundacao para o vestibular da unesp)\b/i, confidence: 0.95 },
-    { name: "CS-UFG / Instituto Verbena", regex: /\b(instituto verbena|centro de selecao.*ufg|cs\s*-\s*ufg|universidade federal de goias)\b/i, confidence: 0.95 },
+    { name: "Instituto Verbena / UFG", regex: /\b(instituto verbena|iv\s*\/\s*ufg|centro de selecao.*ufg|cs\s*-\s*ufg|universidade federal de goias)\b/i, confidence: 0.95 },
     { name: "IBFC", regex: /\b(ibfc\b|instituto brasileiro de formacao e capacitacao)\b/i, confidence: 0.95 },
     { name: "Quadrix", regex: /\b(quadrix|instituto quadrix)\b/i, confidence: 0.95 },
     { name: "Cesgranrio", regex: /\b(cesgranrio|fundacao cesgranrio)\b/i, confidence: 0.95 },
@@ -161,6 +161,7 @@ function detectOrganization(text: string): { name: string; confidence: number } 
 
   // Padrões de Órgãos Conhecidos
   const patterns: Array<{ name: string; regex: RegExp; confidence: number }> = [
+    { name: "Município de Senador Canedo-GO", regex: /\bmunic.?pio de senador canedo(?:\s*-?\s*go)?\b/i, confidence: 0.98 },
     { name: "Polícia Federal", regex: /\b(policia federal|departamento de policia federal)\b/i, confidence: 0.95 },
     { name: "Polícia Rodoviária Federal", regex: /\b(policia rodoviaria federal|prf\b)\b/i, confidence: 0.95 },
     { name: "Receita Federal", regex: /\b(receita federal do brasil|secretaria da receita federal)\b/i, confidence: 0.95 },
@@ -222,6 +223,9 @@ function detectPosition(text: string): { name: string; confidence: number } | nu
   if (normalized.includes("agente administrativo") || normalized.includes("assistente em administracao")) {
     return { name: "Assistente em Administração", confidence: 0.85 };
   }
+  if (normalized.includes("agente educacional")) {
+    return { name: "Agente Educacional", confidence: 0.95 };
+  }
   if (normalized.includes("escrivao de policia") || normalized.includes("agente de policia")) {
     return { name: "Agente de Polícia", confidence: 0.85 };
   }
@@ -263,7 +267,7 @@ function detectQuestionCount(doc: ExtractedPdfDocument): { count: number; confid
   const fullText = doc.fullText;
 
   // 1. Procurar marcadores explícitos de questão: "QUESTÃO 50", "Questão 60", "Questão 120"
-  const questionMatches = Array.from(fullText.matchAll(/\b(?:QUEST[ÃA]O|Quest[ãa]o|QUESTÕES|Questões)\s+(\d{1,3})\b/g));
+  const questionMatches = Array.from(fullText.matchAll(/\b(?:QUEST(?:[ÃA\uFFFD])O|QUEST(?:[Õ\uFFFD])ES)\s+(\d{1,3})\b/gi));
 
   const numbers = questionMatches.map((m) => Number(m[1])).filter((n) => n > 0 && n <= 300);
 
@@ -364,6 +368,7 @@ function normalizeText(value: string) {
   return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\uFFFD/g, "")
     .toLowerCase()
     .replace(/[_-]+/g, " ");
 }

@@ -37,7 +37,7 @@ export function extractAnswerKeyFromPdf(
 
   for (const line of lines) {
     const matches = Array.from(
-      line.matchAll(/(?:QUEST[ÃA]O\s*|Q\s*)?0?(\d{1,3})\s*(?:[\.\:\-\–\—\)]+\s*|\s+)(A|B|C|D|E|V|F|CERTO|ERRADO|VERDADEIRO|FALSO|ANULAD[AO]?|NUL[AO]?|CANCELAD[AO]?|\*|X|\#)\b/gi)
+      line.matchAll(/(?:QUEST(?:[ÃA\uFFFD])O\s*|Q\s*)?0?(\d{1,3})\s*(?:[\.\:\-\–\—\)]+\s*|\s+)([A-EVF]\*?|CERTO|ERRADO|VERDADEIRO|FALSO|ANULAD[AO]?|NUL[AO]?|CANCELAD[AO]?|X|\#)/gi)
     );
 
     for (const match of matches) {
@@ -101,12 +101,16 @@ export function extractAnswerKeyFromPdf(
 
 function parseAnswer(rawValue: string): { answer: AnswerOption | null; status: "valid" | "cancelled" | "changed" } | null {
   const value = rawValue.trim().toUpperCase();
-  if (/ANULAD|NUL|CANCELAD|\*|X|\#/.test(value)) return { answer: null, status: "cancelled" };
+  if (/ANULAD|NUL|CANCELAD|X|\#/.test(value)) return { answer: null, status: "cancelled" };
   if (value === "CERTO") return { answer: "C", status: "valid" };
   if (value === "ERRADO") return { answer: "E", status: "valid" };
   if (value === "VERDADEIRO") return { answer: "V", status: "valid" };
   if (value === "FALSO") return { answer: "F", status: "valid" };
-  if (["A", "B", "C", "D", "E", "V", "F"].includes(value)) return { answer: value as AnswerOption, status: "valid" };
+  const changed = value.endsWith("*");
+  const option = value.replace(/\*$/, "");
+  if (["A", "B", "C", "D", "E", "V", "F"].includes(option)) {
+    return { answer: option as AnswerOption, status: changed ? "changed" : "valid" };
+  }
   return null;
 }
 
@@ -116,7 +120,7 @@ function numberRow(line: string) {
 }
 
 function answerRow(line: string) {
-  const values = Array.from(line.matchAll(/\b(A|B|C|D|E|V|F|CERTO|ERRADO|VERDADEIRO|FALSO|ANULAD[AO]?|NUL[AO]?|CANCELAD[AO]?)\b/gi))
+  const values = Array.from(line.matchAll(/\b([A-EVF]\*?|X|CERTO|ERRADO|VERDADEIRO|FALSO|ANULAD[AO]?|NUL[AO]?|CANCELAD[AO]?)(?=\s|$)/gi))
     .map((match) => match[1]);
   return values.filter((value) => Boolean(parseAnswer(value)));
 }

@@ -24,7 +24,7 @@ export class GrokProvider implements AIProvider {
         messages: [
           {
             role: "system",
-            content: "Você extrai dados de concursos públicos brasileiros com rigor. PDFs podem ter texto sem acentos, caracteres trocados ou tabelas quebradas. Reconstrua palavras apenas quando o contexto for claro e não invente dados ausentes."
+            content: "Você extrai dados de concursos públicos brasileiros com rigor. PDFs podem conter o caractere � no lugar de acentos e tabelas quebradas. Trate � como acento ilegível quando o contexto for claro. Para gabaritos tabulares, preserve rigorosamente a posição de cada célula, incluindo X e asteriscos. Não invente dados ausentes."
           },
           { role: "user", content: prompt }
         ],
@@ -45,7 +45,7 @@ export class GrokProvider implements AIProvider {
   }
 
   async identifyExamMetadata(input: { text: string; fileName: string }): Promise<ExamMetadataDraft> {
-    const raw = await this.callGrok(`Analise o texto de uma prova de concurso e o arquivo "${input.fileName}". Retorne somente este objeto JSON: {"title":string,"organization":string|null,"contestName":string|null,"positionName":string|null,"year":number|null,"boardName":string|null,"questionCount":number,"versionName":string,"versionCode":string,"metadataConfidence":number,"versionConfidence":number,"answerKeyConfidence":number}. Use null quando não houver evidência e confiança entre 0 e 1. O texto pode ter perdido acentos; reconstrua apenas quando houver contexto claro. Texto: ${input.text.slice(0, 15000)}`);
+    const raw = await this.callGrok(`Analise o texto de uma prova de concurso e o arquivo "${input.fileName}". Retorne somente este objeto JSON: {"title":string,"organization":string|null,"contestName":string|null,"positionName":string|null,"year":number|null,"boardName":string|null,"questionCount":number,"versionName":string,"versionCode":string,"metadataConfidence":number,"versionConfidence":number,"answerKeyConfidence":number}. Use null quando não houver evidência e confiança entre 0 e 1. Priorize capa e cabeçalho, aceite � como acento ilegível quando a palavra for evidente, identifique cargo em caixa alta e siglas de banca. year deve ser o ano da edição do concurso no cabeçalho, não data de prova/publicação/acesso. Texto: ${input.text.slice(0, 15000)}`);
     return JSON.parse(raw) as ExamMetadataDraft;
   }
 
@@ -55,8 +55,8 @@ export class GrokProvider implements AIProvider {
   }
 
   async extractAnswerKey(input: { text: string; questionCount: number }): Promise<AnswerKeyItem[]> {
-    const raw = await this.callGrok(`Extraia o gabarito oficial das ${input.questionCount} questões. Retorne somente {"items":[{"questionNumber":number,"correctAnswer":"A"|"B"|"C"|"D"|"E"|null,"status":"valid"|"cancelled"|"changed"}]}. O texto pode vir de tabela quebrada, sem acentos ou com caracteres trocados: associe números e alternativas pela ordem visual. Não adivinhe: use null e "cancelled" apenas quando o texto indicar anulação; omita itens sem evidência. Texto: ${input.text.slice(0, 25000)}`);
-    const parsed = (JSON.parse(raw) as { items?: Array<{ questionNumber: number; correctAnswer: string | null; status: "valid" | "cancelled" | "changed" }> }).items || [];
+    const raw = await this.callGrok(`Extraia o gabarito oficial das ${input.questionCount} questões. Retorne somente {"items":[{"questionNumber":number,"correctAnswer":"A"|"B"|"C"|"D"|"E"|null,"status":"valid"|"cancelled"|"changed"|"unknown"}]}. O texto pode vir de tabela quebrada, sem acentos ou com caracteres trocados. Quando uma linha de números for seguida por respostas, associe por posição sem remover símbolos: "01 02 03 04 05" + "X C D C A" significa 1 cancelada, 2=C, 3=D, 4=C, 5=A. X é cancelled/null e letra com * é changed mantendo a letra. Não adivinhe; use unknown/null para item sem evidência. Texto: ${input.text.slice(0, 25000)}`);
+    const parsed = (JSON.parse(raw) as { items?: Array<{ questionNumber: number; correctAnswer: string | null; status: "valid" | "cancelled" | "changed" | "unknown" }> }).items || [];
     const createdAt = new Date().toISOString();
     return parsed.map((item) => ({
       id: crypto.randomUUID(),
@@ -74,7 +74,7 @@ export class GrokProvider implements AIProvider {
   }
 
   async classifyQuestionsBatch(input: { questions: Array<{ number: number; text: string }> }): Promise<QuestionClassification[]> {
-    const raw = await this.callGrok(`Classifique cada questão por disciplina, assunto e subassunto. Retorne somente {"items":[{"questionNumber":number,"discipline":string,"topic":string|null,"subtopic":string|null,"confidence":number}]}. Questões: ${JSON.stringify(input.questions.slice(0, 60))}`);
+    const raw = await this.callGrok(`Classifique cada questão por disciplina, assunto e subassunto. Retorne somente {"items":[{"questionNumber":number,"discipline":string,"topic":string|null,"subtopic":string|null,"confidence":number}]}. O caractere � pode substituir acentos; reconstrua somente o que estiver claro no contexto. Questões: ${JSON.stringify(input.questions.slice(0, 60))}`);
     return (JSON.parse(raw) as { items?: QuestionClassification[] }).items || [];
   }
 

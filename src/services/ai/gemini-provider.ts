@@ -69,7 +69,9 @@ export class GeminiProvider implements AIProvider {
   async identifyExamMetadata(input: { text: string; fileName: string }): Promise<ExamMetadataDraft> {
     const prompt = `Você é um assistente especialista em concursos públicos brasileiros.
 Analise o texto extraído da prova de concurso público e o nome do arquivo "${input.fileName}".
-O PDF pode ter sido produzido por sistema antigo e perder acentos ou trazer caracteres trocados. Reconstrua palavras em português somente quando o contexto for claro; não invente informações.
+O PDF pode conter o caractere "�" no lugar de letras acentuadas. Trate-o como acento ilegível quando a palavra e o contexto forem evidentes, por exemplo "MUNIC�PIO" = "MUNICÍPIO" e "QUEST�O" = "QUESTÃO". Não descarte um cabeçalho por esse motivo.
+
+Prioridade de evidência: capa/cabeçalho da prova > texto destacado em caixa alta > nome do arquivo > referências bibliográficas e datas de acesso. O campo year é o ano da edição do concurso no cabeçalho, não data de prova, publicação, assinatura ou acesso. O cargo pode aparecer isolado em caixa alta no fim da capa. A banca pode aparecer como sigla, por exemplo "IV/UFG".
 Identifique e retorne estritamente um JSON com a seguinte estrutura:
 
 {
@@ -113,10 +115,12 @@ ${input.text.slice(0, 10000)}`;
 Analise o texto do gabarito oficial e extraia as respostas para as ${input.questionCount} questões.
 O PDF pode ter texto sem acentos, caracteres trocados ou tabelas quebradas em linhas. Leia a sequência visual de números e alternativas e não adivinhe uma resposta sem evidência.
 
+Regra obrigatória para tabelas: quando houver uma linha de números seguida por uma linha de respostas, alinhe cada posição pelo índice, inclusive símbolos. "01 02 03 04 05" seguido de "X C D C A" significa: 1 anulada, 2=C, 3=D, 4=C, 5=A. "D*" ou "B*" mantém a letra como resposta e recebe status "changed". "X" significa status "cancelled" e correctAnswer null. Nunca pule X nem desloque a coluna seguinte.
+
 Para cada questão, identifique:
 - questionNumber (número inteiro, 1 a ${input.questionCount})
 - correctAnswer ("A", "B", "C", "D", "E" ou "C", "E" para Cebraspe; se anulada, use null)
-- status ("valid", "cancelled", "changed")
+- status ("valid", "cancelled", "changed", "unknown")
 
 Retorne estritamente um array JSON com todos os itens de 1 a ${input.questionCount}:
 [
@@ -139,7 +143,7 @@ ${input.text.slice(0, 25000)}`;
     const parsed = JSON.parse(rawJson) as Array<{
       questionNumber: number;
       correctAnswer: string | null;
-      status: "valid" | "cancelled" | "changed";
+      status: "valid" | "cancelled" | "changed" | "unknown";
     }>;
 
     const now = new Date().toISOString();
@@ -184,7 +188,7 @@ ${input.text}`;
       confidence: number;
     }>
   > {
-    const prompt = `Classifique cada uma das seguintes questões de concurso público por disciplina e tópico.
+    const prompt = `Classifique cada uma das seguintes questões de concurso público por disciplina e tópico. O caractere "�" pode substituir um acento; use o contexto da questão para reconhecer o texto, sem inventar conteúdo que não esteja presente.
 Retorne estritamente um array JSON:
 [
   {
