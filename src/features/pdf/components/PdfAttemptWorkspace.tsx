@@ -33,7 +33,6 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
   const [zoom, setZoom] = useState(1);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [saveLabel, setSaveLabel] = useState("Salvo");
-  const [workspaceMessage, setWorkspaceMessage] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [currentQuestion, setCurrentQuestion] = useState(1);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -200,10 +199,6 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
   const answers = useMemo(() => new Map(bundle?.answers.filter((answer) => answer.selectedAnswer).map((answer) => [answer.questionNumber, answer.selectedAnswer as AnswerOption]) ?? []), [bundle]);
   const flagged = useMemo(() => new Set(bundle?.answers.filter((answer) => answer.flagged).map((answer) => answer.questionNumber) ?? []), [bundle]);
   const pageNumbers = useMemo(() => Array.from({ length: pdf?.numPages ?? 0 }, (_, index) => index + 1), [pdf?.numPages]);
-  const canFinish = useMemo(
-    () => Boolean(bundle?.answerKeyItems.every((item) => item.status !== "unknown" && (item.status === "cancelled" || Boolean(item.correctAnswer)))),
-    [bundle?.answerKeyItems]
-  );
 
   async function handleAnswer(questionNumber: number, answer: AnswerOption) {
     if (!bundle) return;
@@ -254,12 +249,6 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
   }
 
   async function handleFinish() {
-    if (!canFinish) {
-      setWorkspaceMessage("Finalize a revisão do gabarito antes de corrigir esta tentativa.");
-      setSheetOpen(true);
-      return;
-    }
-
     await persistProgress("submitted");
     await finishAttempt(examId, attemptId);
     router.push(`/exams/${examId}/result`);
@@ -316,12 +305,6 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
       </header>
 
       <div className="flex h-[calc(100dvh-64px)] overflow-hidden md:h-[calc(100dvh-56px)]">
-        {workspaceMessage && (
-          <div className="absolute left-1/2 top-16 z-50 -translate-x-1/2 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm font-semibold text-orange-900 shadow-sm">
-            {workspaceMessage}
-          </div>
-        )}
-
         <section className="relative flex-1 overflow-auto overscroll-contain px-2 pb-40 pt-3 sm:px-4 sm:pt-5 md:px-8 md:pb-32 md:pt-6">
           <div className="mx-auto flex w-full flex-col items-center gap-5 md:gap-7">
             {pdf ? (
