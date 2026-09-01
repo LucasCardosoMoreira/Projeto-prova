@@ -574,6 +574,43 @@ export async function loadLatestResultBundle(examId: string): Promise<LatestResu
   };
 }
 
+export async function saveQuestionClassifications(
+  examId: string,
+  classifications: Array<{
+    questionNumber: number;
+    discipline: string;
+    topic: string | null;
+    subtopic: string | null;
+    confidence: number;
+  }>
+) {
+  const classificationByQuestion = new Map(classifications.map((item) => [item.questionNumber, item]));
+  const analyses = await provalabDb.questionAnalyses.where("examId").equals(examId).toArray();
+  const updated = analyses.flatMap((analysis) => {
+    const classification = classificationByQuestion.get(analysis.questionNumber);
+    if (!classification) return [];
+
+    return [{
+      ...analysis,
+      discipline: classification.discipline,
+      topic: classification.topic,
+      subtopic: classification.subtopic,
+      classificationConfidence: classification.confidence,
+      classificationSource: "ai" as const,
+      syncStatus: "queued" as const
+    }];
+  });
+
+  if (!updated.length) return [];
+
+  await runOfflineTransaction([provalabDb.questionAnalyses, provalabDb.syncQueue], async () => {
+    await provalabDb.questionAnalyses.bulkPut(updated);
+    await Promise.all(updated.map((analysis) => queueSync("exam_question", analysis.id, analysis)));
+  });
+
+  return updated;
+}
+
 export async function saveAnswer(input: {
   attemptId: string;
   examId: string;
