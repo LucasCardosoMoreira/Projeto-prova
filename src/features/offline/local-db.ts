@@ -76,7 +76,7 @@ export interface OfflineQuestionAnalysis extends QuestionAnalysis {
 
 export interface SyncQueueItem {
   id: string;
-  entity: "exam" | "exam_file" | "exam_version" | "answer_key" | "answer_key_item" | "attempt" | "answer" | "annotation" | "result" | "error_notebook_item";
+  entity: "exam" | "exam_file" | "exam_version" | "answer_key" | "answer_key_item" | "exam_question" | "attempt" | "answer" | "annotation" | "result" | "error_notebook_item";
   entityId: string;
   operation: "upsert" | "delete";
   payload: unknown;
