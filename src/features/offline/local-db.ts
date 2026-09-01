@@ -342,6 +342,7 @@ export async function createOfflineExam(input: {
     year: input.metadata.year,
     examBoardId: null,
     questionCount: input.metadata.questionCount,
+    discursiveQuestionCount: input.metadata.discursiveQuestionCount ?? 0,
     status: "ready",
     createdAt: now,
     updatedAt: now,
@@ -582,6 +583,36 @@ export async function loadExamPdfForQuestionRepair(examId: string) {
     .first();
 }
 
+export async function saveDetectedExamStructure(
+  examId: string,
+  questionCount: number,
+  discursiveQuestionCount: number
+) {
+  const exam = await provalabDb.exams.get(examId);
+  if (!exam) return null;
+  const normalizedQuestionCount = Math.max(1, Math.min(300, Math.round(questionCount)));
+  const normalizedDiscursiveCount = Math.max(0, Math.min(20, Math.round(discursiveQuestionCount)));
+  if (
+    exam.questionCount === normalizedQuestionCount &&
+    (exam.discursiveQuestionCount ?? 0) === normalizedDiscursiveCount
+  ) return exam;
+
+  const updated: OfflineExam = {
+    ...exam,
+    questionCount: normalizedQuestionCount,
+    discursiveQuestionCount: normalizedDiscursiveCount,
+    updatedAt: new Date().toISOString(),
+    syncStatus: "queued"
+  };
+
+  await runOfflineTransaction([provalabDb.exams, provalabDb.syncQueue], async () => {
+    await provalabDb.exams.put(updated);
+    await queueSync("exam", updated.id, updated);
+  });
+
+  return updated;
+}
+
 export async function saveReprocessedQuestionTexts(
   examId: string,
   questions: Array<{ number: number; pageStart: number; pageEnd: number; text: string }>
@@ -744,7 +775,10 @@ export async function finishAttempt(examId: string, attemptId: string) {
   const bundle = await loadAttemptBundle(examId, attemptId);
   if (!bundle || !bundle.answerKey) return null;
 
-  const summary = scoreAttempt(bundle.answers, bundle.answerKeyItems);
+  const summary = scoreAttempt(
+    bundle.answers.filter((answer) => answer.questionNumber <= bundle.exam.questionCount),
+    bundle.answerKeyItems.filter((item) => item.questionNumber <= bundle.exam.questionCount)
+  );
   const resultId = crypto.randomUUID();
   const result: OfflineExamResult = {
     id: resultId,
@@ -903,6 +937,7 @@ export async function seedStandalonePdfAttempt(file: File) {
     year: null,
     boardName: null,
     questionCount: 50,
+    discursiveQuestionCount: 0,
     versionName: "Tipo A",
     versionCode: "A",
     metadataConfidence: 0.1,

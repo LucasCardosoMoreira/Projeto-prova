@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, BarChart3, FileText } from "lucide-react";
+import { ArrowRight, BarChart3, FileText, TriangleAlert } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
@@ -70,10 +70,16 @@ export function ExamDetailView({ examId }: { examId: string }) {
             </span>
             <h1 className="mt-5 text-4xl font-bold">{summary.exam.title}</h1>
             <p className="mt-2 text-slate-600">
-              {[summary.exam.organization, summary.exam.contestName, summary.exam.positionName, summary.exam.year, `${summary.exam.questionCount} questões`]
+              {[summary.exam.organization, summary.exam.contestName, summary.exam.positionName, summary.exam.year, `${summary.exam.questionCount} objetivas`, (summary.exam.discursiveQuestionCount ?? 0) > 0 ? `${summary.exam.discursiveQuestionCount} discursiva` : null]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
+            {(summary.exam.discursiveQuestionCount ?? 0) > 0 ? (
+              <div className="mt-4 flex max-w-2xl items-start gap-2 rounded-md border border-orange-200 bg-orange-50 p-3 text-sm font-semibold text-orange-900">
+                <TriangleAlert className="mt-0.5 shrink-0" size={18} />
+                A parte discursiva deve ser respondida diretamente nas páginas do PDF e não aparece no cartão-resposta.
+              </div>
+            ) : null}
           </div>
 
           {summary.result ? (
@@ -81,13 +87,20 @@ export function ExamDetailView({ examId }: { examId: string }) {
           ) : summary.attempt ? (
             <ButtonLink href={`/exams/${summary.exam.id}/attempt/${summary.attempt.id}`} icon={<ArrowRight size={18} />}>Continuar resolução</ButtonLink>
           ) : (
-            <StartExamButton examId={summary.exam.id} label="Iniciar resolução" />
+            <StartExamButton
+              examId={summary.exam.id}
+              label="Iniciar resolução"
+              discursiveQuestionCount={summary.exam.discursiveQuestionCount ?? 0}
+            />
           )}
         </div>
       </Card>
 
-      <section className="grid gap-6 md:grid-cols-3">
-        <MetricCard label="Questões" value={String(summary.exam.questionCount)} />
+      <section className={`grid gap-6 ${(summary.exam.discursiveQuestionCount ?? 0) > 0 ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
+        <MetricCard label="Objetivas" value={String(summary.exam.questionCount)} />
+        {(summary.exam.discursiveQuestionCount ?? 0) > 0 ? (
+          <MetricCard label="Discursivas" value={String(summary.exam.discursiveQuestionCount)} />
+        ) : null}
         <MetricCard label="Respondidas" value={String(summary.answeredCount)} />
         <MetricCard label="Resultado" value={summary.result ? `${Math.round(summary.result.scorePercentage)}%` : "Em aberto"} />
       </section>

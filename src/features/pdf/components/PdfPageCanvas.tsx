@@ -26,7 +26,6 @@ export function PdfPageCanvas({
   const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const annotationCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveStrokeRef = useRef<AnnotationStroke | null>(null);
-  const activePenPointerIdRef = useRef<number | null>(null);
   const [pageSize, setPageSize] = useState({ width: 1, height: 1 });
   const visibleStrokes = useMemo(() => strokes.filter((stroke) => stroke.points.length > 0), [strokes]);
 
@@ -130,17 +129,8 @@ export function PdfPageCanvas({
   }
 
   function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
-    // No modo de seleção/navegação, deixa os eventos passarem para scroll/pan
-    if (tool === "selection") return;
-
-    // Palm rejection: se já temos uma stylus desenhando, ignora toque de dedo acidental
-    if (event.pointerType === "touch" && activePenPointerIdRef.current !== null) {
-      return;
-    }
-
-    if (event.pointerType === "pen") {
-      activePenPointerIdRef.current = event.pointerId;
-    }
+    // O dedo sempre navega pelo PDF. Caneta digital ou mouse fazem anotacoes.
+    if (tool === "selection" || event.pointerType === "touch") return;
 
     event.preventDefault();
     try {
@@ -177,12 +167,7 @@ export function PdfPageCanvas({
   }
 
   function handlePointerMove(event: PointerEvent<HTMLCanvasElement>) {
-    if (tool === "selection") return;
-
-    // Palm rejection
-    if (event.pointerType === "touch" && activePenPointerIdRef.current !== null) {
-      return;
-    }
+    if (tool === "selection" || event.pointerType === "touch") return;
 
     const point = getRelativePoint(event);
 
@@ -203,11 +188,7 @@ export function PdfPageCanvas({
   }
 
   function handlePointerUp(event: PointerEvent<HTMLCanvasElement>) {
-    if (tool === "selection") return;
-
-    if (event.pointerType === "pen" && activePenPointerIdRef.current === event.pointerId) {
-      activePenPointerIdRef.current = null;
-    }
+    if (tool === "selection" || event.pointerType === "touch") return;
 
     const liveStroke = liveStrokeRef.current;
     if (!liveStroke) return;
@@ -244,9 +225,8 @@ export function PdfPageCanvas({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         style={{
-          // No modo de navegacao, o PDF pode ser arrastado nas duas direcoes.
-          // O zoom e exclusivo dos controles do PDF, sem ampliar a pagina inteira.
-          touchAction: tool === "selection" ? "pan-x pan-y" : "none",
+          // O gesto de um dedo move somente a area do PDF, inclusive com uma ferramenta ativa.
+          touchAction: "pan-x pan-y",
           cursor: tool === "selection" ? "default" : tool === "eraser" ? "cell" : "crosshair"
         }}
       />

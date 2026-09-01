@@ -65,6 +65,7 @@ export interface Exam {
   year: number | null;
   examBoardId: UUID | null;
   questionCount: number;
+  discursiveQuestionCount?: number;
   status: ExamStatus;
   createdAt: string;
   updatedAt: string;
@@ -255,6 +256,7 @@ export interface ExamMetadataDraft {
   year: number | null;
   boardName: string | null;
   questionCount: number;
+  discursiveQuestionCount?: number;
   answerFormat?: AnswerFormat;
   versionName: string;
   versionCode: string | null;

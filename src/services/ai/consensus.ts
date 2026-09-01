@@ -30,6 +30,7 @@ function chooseMetadata(analyses: ProviderAnalysis[], fallbackQuestionCount: num
     year: pick("year"),
     boardName: pick("boardName"),
     questionCount: pick("questionCount") || fallbackQuestionCount,
+    discursiveQuestionCount: pick("discursiveQuestionCount") ?? 0,
     versionName: pick("versionName"),
     versionCode: pick("versionCode"),
     metadataConfidence: available.length > 1 ? Math.min(0.99, Math.max(...available.map((value) => value.metadataConfidence || 0)) + 0.05) : best.metadataConfidence,

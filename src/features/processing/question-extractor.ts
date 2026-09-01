@@ -13,6 +13,23 @@ export interface ExtractedQuestion {
 const QUESTION_MARKER = /(?:^|\n)\s*(?:quest(?:[aã\uFFFD])o|q\.)\s*(\d{1,3})\s*(?:[-.:]|\u2013)?/gim;
 const CEBRASPE_ITEM_MARKER = /(?:^|\n)\s*(\d{1,3})\s+(?=[A-Z\u00C0-\u00DC])/gm;
 
+export function findNumberedObjectiveQuestionMarkers(source: string, maxQuestionNumber = 300) {
+  const candidates = Array.from(source.matchAll(/(?:^|\n)\s*(\d{1,3})\s*(?=\n|$)/gm)).map((match) => ({
+    number: Number(match[1]),
+    start: match.index ?? 0
+  }));
+
+  return candidates.filter((candidate, index) => {
+    if (candidate.number < 1 || candidate.number > maxQuestionNumber) return false;
+    const end = candidates[index + 1]?.start ?? source.length;
+    const block = source.slice(candidate.start, end);
+    const optionLabels = new Set(
+      Array.from(block.matchAll(/\(\s*([A-E])\s*\)/gi)).map((match) => match[1].toUpperCase())
+    );
+    return optionLabels.size >= 3;
+  });
+}
+
 /**
  * Separa o texto nativo da prova em blocos de questao sem renderizar o gabarito
  * ou qualquer resposta para a interface de importacao.
@@ -36,6 +53,14 @@ export function extractQuestionsFromPdf(document: ExtractedPdfDocument, expected
     if (!Number.isInteger(number) || number < 1 || number > expectedCount || matches.some((item) => item.number === number)) continue;
     const pageStart = pageOffsets.find((page) => (match.index ?? 0) >= page.start && (match.index ?? 0) < page.end)?.pageNumber;
     if (pageStart) matches.push({ number, start: match.index ?? 0, pageStart });
+  }
+
+  if (!isCebraspe && matches.length < Math.min(5, expectedCount)) {
+    for (const markerMatch of findNumberedObjectiveQuestionMarkers(source, expectedCount)) {
+      if (matches.some((item) => item.number === markerMatch.number)) continue;
+      const pageStart = pageOffsets.find((page) => markerMatch.start >= page.start && markerMatch.start < page.end)?.pageNumber;
+      if (pageStart) matches.push({ ...markerMatch, pageStart });
+    }
   }
 
   return matches

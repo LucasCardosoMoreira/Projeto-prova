@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
-import { ArrowLeft, CheckCircle2, ClipboardList, FileUp, Maximize2, Minimize2, Pause, Save, Timer, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ClipboardList, FileUp, Maximize2, Minimize2, Pause, Save, Timer, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnnotationToolbar } from "@/features/pdf/components/AnnotationToolbar";
 import { PdfPageCanvas } from "@/features/pdf/components/PdfPageCanvas";
@@ -12,6 +12,7 @@ import {
   finishAttempt,
   loadAttemptBundle,
   saveAnswer,
+  saveDetectedExamStructure,
   savePageAnnotations,
   seedStandalonePdfAttempt,
   updateAttemptProgress,
@@ -20,6 +21,8 @@ import {
 } from "@/features/offline/local-db";
 import type { AnnotationStroke, AnnotationTool, AnswerOption } from "@/types/domain";
 import { flushSyncQueue, synchronizeCloudState } from "@/features/offline/sync-queue";
+import { extractPdfText } from "@/features/processing/pdf-extractor";
+import { detectExamFromPdf } from "@/features/processing/exam-detector";
 
 export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; attemptId: string }) {
   const router = useRouter();
@@ -32,6 +35,7 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
   const [strokeWidth, setStrokeWidth] = useState(5);
   const [zoom, setZoom] = useState(1);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [showDiscursiveNotice, setShowDiscursiveNotice] = useState(false);
   const [saveLabel, setSaveLabel] = useState("Salvo");
   const [currentPage, setCurrentPage] = useState(1);
   const [currentQuestion, setCurrentQuestion] = useState(1);
@@ -51,7 +55,33 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
 
     async function load() {
       await synchronizeCloudState().catch(() => undefined);
-      const loaded = await loadAttemptBundle(examId, attemptId);
+      let loaded = await loadAttemptBundle(examId, attemptId);
+
+      if (loaded?.examFile?.blob) {
+        const knownAnswerNumbers = loaded.answerKeyItems
+          .filter((item) => item.status !== "unknown")
+          .map((item) => item.questionNumber);
+        const lastKnownAnswer = knownAnswerNumbers.length ? Math.max(...knownAnswerNumbers) : 0;
+        const hasSuspiciousTrailingQuestions = lastKnownAnswer >= 10 && loaded.exam.questionCount - lastKnownAnswer >= 5;
+
+        if (hasSuspiciousTrailingQuestions) {
+          try {
+            const file = new File([loaded.examFile.blob], loaded.examFile.originalName, { type: loaded.examFile.mimeType });
+            const extractedDocument = await extractPdfText(file);
+            const structure = detectExamFromPdf(extractedDocument, loaded.examFile.originalName);
+            if (structure.confidence.questions >= 0.85) {
+              await saveDetectedExamStructure(
+                examId,
+                structure.metadata.questionCount,
+                structure.detectedDiscursiveCount
+              );
+              loaded = await loadAttemptBundle(examId, attemptId);
+            }
+          } catch {
+            // Mantem a prova acessivel se a revisao automatica da estrutura falhar.
+          }
+        }
+      }
 
       if (loaded?.examFile?.blob) {
         const url = URL.createObjectURL(loaded.examFile.blob);
@@ -73,9 +103,13 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
         };
 
         setCurrentPage(loaded.attempt.currentPage);
-        setCurrentQuestion(loaded.attempt.currentQuestion);
+        setCurrentQuestion(Math.min(loaded.attempt.currentQuestion, loaded.exam.questionCount));
         setElapsedSeconds(resumedElapsed);
         setBundle({ ...loaded, attempt: resumedAttempt });
+        const discursiveNoticeKey = `provalab:discursive-notice:${examId}`;
+        setShowDiscursiveNotice(
+          (loaded.exam.discursiveQuestionCount ?? 0) > 0 && localStorage.getItem(discursiveNoticeKey) !== "seen"
+        );
         setStrokesByPage(
           Object.fromEntries(loaded.annotationPages.map((page) => [page.pageNumber, page.strokes]))
         );
@@ -306,7 +340,7 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
 
       <div className="flex h-[calc(100dvh-64px)] overflow-hidden md:h-[calc(100dvh-56px)]">
         <section className="relative flex-1 overflow-auto overscroll-contain px-2 pb-40 pt-3 sm:px-4 sm:pt-5 md:px-8 md:pb-32 md:pt-6" style={{ touchAction: "pan-x pan-y" }}>
-          <div className="mx-auto flex w-full flex-col items-center gap-5 md:gap-7">
+          <div className="flex w-max min-w-full flex-col items-center gap-5 md:gap-7">
             {pdf ? (
               pageNumbers.map((pageNumber) => (
                 <LazyPdfPage key={pageNumber} pageNumber={pageNumber} zoom={zoom} initial={pageNumber <= 2} onVisible={setCurrentPage}>
@@ -363,6 +397,32 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
           Finalizar
         </button>
       </div>
+
+      {showDiscursiveNotice && (bundle.exam.discursiveQuestionCount ?? 0) > 0 ? (
+        <div className="fixed inset-0 z-[120] grid place-items-center bg-slate-950/50 px-4">
+          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="attempt-discursive-title">
+            <div className="flex items-start gap-3">
+              <TriangleAlert className="mt-0.5 shrink-0 text-orange-600" size={26} />
+              <div>
+                <h2 id="attempt-discursive-title" className="text-xl font-bold">Esta prova tem parte discursiva</h2>
+                <p className="mt-2 leading-6 text-slate-700">
+                  Além das {bundle.exam.questionCount} questões objetivas, foi identificada {bundle.exam.discursiveQuestionCount} questão discursiva ou redação. Ela deve ser respondida diretamente nas páginas do PDF.
+                </p>
+              </div>
+            </div>
+            <Button
+              className="mt-6 w-full"
+              onClick={() => {
+                localStorage.setItem(`provalab:discursive-notice:${examId}`, "seen");
+                setShowDiscursiveNotice(false);
+              }}
+              icon={<CheckCircle2 size={19} />}
+            >
+              Entendi, iniciar prova
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

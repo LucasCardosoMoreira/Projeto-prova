@@ -85,7 +85,8 @@ Identifique e retorne estritamente um JSON com a seguinte estrutura:
   "positionName": "Nome do cargo/função (Ex: Técnico de Tecnologia da Informação) ou null",
   "year": 2024, // número com 4 dígitos ou null
   "boardName": "Nome da banca examinadora (Ex: Cebraspe, FGV, FCC, Vunesp, CS-UFG / Instituto Verbena, IBFC, Quadrix, Cesgranrio) ou null",
-  "questionCount": 60, // total de questões da prova (número inteiro)
+  "questionCount": 60, // somente o total de questões objetivas
+  "discursiveQuestionCount": 0, // total de questões discursivas/redações, separado das objetivas
   "versionName": "Tipo A", // Ex: Tipo A, Tipo B, Prova Azul, Tipo 1
   "versionCode": "A", // Código simplificado da versão (A, B, C, D, etc.)
   "metadataConfidence": 0.95, // número entre 0 e 1

@@ -2,6 +2,7 @@ import type { AnswerFormat, ExamMetadataDraft } from "@/types/domain";
 import { inferExamMetadataFromFileName } from "@/utils/files";
 import { getExpectedAnswerFormat } from "./board-profiles";
 import type { ExtractedPdfDocument } from "./pdf-extractor";
+import { findNumberedObjectiveQuestionMarkers } from "./question-extractor";
 
 export interface DetectionResult {
   metadata: ExamMetadataDraft;
@@ -11,6 +12,7 @@ export interface DetectionResult {
   detectedOrganization: string | null;
   detectedPosition: string | null;
   detectedYear: number | null;
+  detectedDiscursiveCount: number;
   answerFormat: AnswerFormat;
   confidence: {
     board: number;
@@ -64,6 +66,7 @@ export function detectExamFromPdf(
 
   // 5. Detectar Questões (mapeamento no texto completo)
   const questionCountDetection = detectQuestionCount(examDoc);
+  const discursiveDetection = detectDiscursiveQuestions(fullText);
 
   // 6. Detectar Versão / Caderno / Tipo
   const versionDetection = detectVersion(metadataText) ?? {
@@ -102,6 +105,7 @@ export function detectExamFromPdf(
       year: yearDetection.year,
       boardName: boardDetection.name,
       questionCount: questionCountDetection.count || fallback.questionCount || 50,
+      discursiveQuestionCount: discursiveDetection.count,
       versionName: versionDetection.name,
       versionCode: versionDetection.code,
       answerFormat,
@@ -115,6 +119,7 @@ export function detectExamFromPdf(
     detectedOrganization: orgDetection.name,
     detectedPosition: positionDetection.name,
     detectedYear: yearDetection.year,
+    detectedDiscursiveCount: discursiveDetection.count,
     answerFormat,
     confidence: {
       board: boardDetection.confidence,
@@ -273,6 +278,11 @@ function detectYear(text: string): { year: number; confidence: number } | null {
 
 function detectQuestionCount(doc: ExtractedPdfDocument): { count: number; confidence: number } {
   const fullText = doc.fullText;
+  const declaredCount = detectDeclaredObjectiveCount(fullText);
+
+  if (declaredCount) {
+    return { count: declaredCount, confidence: 0.99 };
+  }
 
   // 1. Procurar marcadores explícitos de questão: "QUESTÃO 50", "Questão 60", "Questão 120"
   const questionMatches = Array.from(fullText.matchAll(/\b(?:QUEST(?:[ÃA\uFFFD])O|QUEST(?:[Õ\uFFFD])ES)\s+(\d{1,3})\b/gi));
@@ -284,6 +294,16 @@ function detectQuestionCount(doc: ExtractedPdfDocument): { count: number; confid
     // Valida se os números estão distribuídos sequencialmente
     if (maxNumber >= 10 && maxNumber <= 240) {
       return { count: maxNumber, confidence: 0.95 };
+    }
+  }
+
+  const numberedObjectiveQuestions = findNumberedObjectiveQuestionMarkers(fullText);
+  if (numberedObjectiveQuestions.length > 5) {
+    const uniqueNumbers = Array.from(new Set(numberedObjectiveQuestions.map((item) => item.number)));
+    const maxNumber = Math.max(...uniqueNumbers);
+    const sequenceCoverage = uniqueNumbers.filter((number) => number <= maxNumber).length / maxNumber;
+    if (maxNumber >= 10 && sequenceCoverage >= 0.7) {
+      return { count: maxNumber, confidence: 0.96 };
     }
   }
 
@@ -318,6 +338,53 @@ function detectQuestionCount(doc: ExtractedPdfDocument): { count: number; confid
 
   // Padrão default
   return { count: 50, confidence: 0.4 };
+}
+
+function detectDeclaredObjectiveCount(text: string) {
+  const flattened = text.replace(/\s+/g, " ");
+  const match = flattened.match(
+    /\b(?:com|cont[eé]m|compost[oa]\s+por)\s+([\wÀ-ÿ]+(?:\s+e\s+[\wÀ-ÿ]+)?)\s+quest[õo]es\s+objetivas?\b/i
+  );
+  return match ? parsePortugueseNumber(match[1]) : null;
+}
+
+function detectDiscursiveQuestions(text: string) {
+  const flattened = text.replace(/\s+/g, " ");
+  const explicit = flattened.match(
+    /\b(?:e|com)\s+(\d{1,2}|uma?|duas|dois)\s+(?:provas?\s+|quest[õo]es?\s+)?(?:discursivas?|reda[cç][aã]o)\b/i
+  );
+  const explicitCount = explicit ? parsePortugueseNumber(explicit[1]) : null;
+
+  if (explicitCount) return { count: explicitCount, confidence: 0.99 };
+  if (/\bprova\s+discursiva(?:\s+de\s+reda[cç][aã]o)?\b/i.test(flattened) && /\bredija\s+um\s+texto\b/i.test(flattened)) {
+    return { count: 1, confidence: 0.95 };
+  }
+  return { count: 0, confidence: 0.9 };
+}
+
+function parsePortugueseNumber(value: string) {
+  const normalized = normalizeText(value).trim();
+  const numeric = Number(normalized);
+  if (Number.isInteger(numeric) && numeric > 0) return numeric;
+
+  const numbers: Record<string, number> = {
+    um: 1,
+    uma: 1,
+    dois: 2,
+    duas: 2,
+    dez: 10,
+    vinte: 20,
+    trinta: 30,
+    quarenta: 40,
+    cinquenta: 50,
+    sessenta: 60,
+    setenta: 70,
+    oitenta: 80,
+    noventa: 90,
+    cem: 100,
+    "cento e vinte": 120
+  };
+  return numbers[normalized] ?? null;
 }
 
 function detectVersion(text: string): { name: string; code: string; confidence: number } | null {

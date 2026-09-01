@@ -58,11 +58,19 @@ function isCompleteMetadataValue(value: unknown) {
 function mergeMetadataSafely(
   local: ExamMetadataDraft,
   aiMetadata: Partial<ExamMetadataDraft> | null | undefined,
-  isNativeTextReliable: boolean
+  isNativeTextReliable: boolean,
+  localQuestionCountConfidence: number
 ): ExamMetadataDraft {
   if (!aiMetadata) return local;
+  const questionCount = localQuestionCountConfidence >= 0.85
+    ? local.questionCount
+    : aiMetadata.questionCount || local.questionCount;
+  const discursiveQuestionCount = Math.max(
+    local.discursiveQuestionCount ?? 0,
+    aiMetadata.discursiveQuestionCount ?? 0
+  );
   if (isNativeTextReliable) {
-    return { ...local, ...aiMetadata, questionCount: aiMetadata.questionCount || local.questionCount };
+    return { ...local, ...aiMetadata, questionCount, discursiveQuestionCount };
   }
 
   return {
@@ -73,7 +81,8 @@ function mergeMetadataSafely(
     positionName: local.positionName ?? (isCompleteMetadataValue(aiMetadata.positionName) ? aiMetadata.positionName as string : null),
     year: local.year ?? aiMetadata.year ?? null,
     boardName: local.boardName ?? (isCompleteMetadataValue(aiMetadata.boardName) ? aiMetadata.boardName as string : null),
-    questionCount: local.questionCount || aiMetadata.questionCount || 50,
+    questionCount,
+    discursiveQuestionCount,
     versionName: local.versionName || aiMetadata.versionName || "Tipo A",
     versionCode: local.versionCode || aiMetadata.versionCode || "A",
     metadataConfidence: Math.min(local.metadataConfidence, 0.7),
@@ -136,6 +145,9 @@ export async function processExamFiles(
   // Etapa 4: Mapeamento de Questões
   onProgress?.("detecting_questions", 68, `Mapeando questões (${detection.metadata.questionCount} encontradas)...`);
   stepLogs.push(`${detection.metadata.questionCount} questões detectadas no documento`);
+  if (detection.detectedDiscursiveCount > 0) {
+    stepLogs.push(`${detection.detectedDiscursiveCount} questão discursiva detectada separadamente`);
+  }
 
   // Etapa 5: Detecção de Versão
   onProgress?.("detecting_version", 80, `Versão identificada: ${detection.metadata.versionName}`);
@@ -246,7 +258,12 @@ export async function processExamFiles(
         onProgress?.("completed", 100, "Processamento com IA concluído!");
 
         return {
-          metadata: mergeMetadataSafely(detection.metadata, aiData.metadata, nativeTextReliable),
+          metadata: mergeMetadataSafely(
+            detection.metadata,
+            aiData.metadata,
+            nativeTextReliable,
+            detection.confidence.questions
+          ),
           answerKeyItems: mergeAiAnswerKeyWithPdfFallback(extractedKey.items, aiData.answerKeyItems),
           detection,
           extractedKey,

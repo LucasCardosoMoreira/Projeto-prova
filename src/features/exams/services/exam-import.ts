@@ -97,6 +97,7 @@ async function syncImportedExamToSupabase(input: {
     position_name: input.local.exam.positionName,
     year: input.local.exam.year,
     question_count: input.local.exam.questionCount,
+    discursive_question_count: input.local.exam.discursiveQuestionCount ?? 0,
     status: "uploading",
     started_at: input.local.exam.startedAt
   });
@@ -188,6 +189,9 @@ async function syncImportedExamToSupabase(input: {
         page_start: question.pageStart,
         page_end: question.pageEnd,
         text_content: question.textContent,
+        classification_discipline: question.discipline,
+        classification_topic: question.topic,
+        classification_subtopic: question.subtopic,
         classification_confidence: question.classificationConfidence
       }))
     );

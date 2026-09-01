@@ -80,6 +80,7 @@ export function inferExamMetadataFromFileName(fileName: string, answerKeyName?: 
     year,
     boardName,
     questionCount: detectQuestionCount(normalized),
+    discursiveQuestionCount: 0,
     versionName: detectVersion(normalized),
     versionCode: detectVersion(normalized).replace("Tipo ", ""),
     metadataConfidence: titleParts.length > 1 ? 0.78 : 0.42,

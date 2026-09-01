@@ -9,6 +9,7 @@ import {
   FileText,
   Loader2,
   Sparkles,
+  TriangleAlert,
   UploadCloud,
   X
 } from "lucide-react";
@@ -119,6 +120,11 @@ export function NewExamFlow() {
           return [...existing, ...additional];
         });
         return { ...current, questionCount: count };
+      }
+
+      if (field === "discursiveQuestionCount") {
+        const count = Math.max(0, Math.min(20, Number(value) || 0));
+        return { ...current, discursiveQuestionCount: count };
       }
 
       return { ...current, [field]: value };
@@ -314,10 +320,16 @@ export function NewExamFlow() {
                 placeholder="Ex: 2024"
               />
               <Field
-                label="Total de Questões"
+                label="Questões objetivas"
                 type="number"
                 value={String(metadata.questionCount)}
                 onChange={(value) => updateMetadata("questionCount", Number(value))}
+              />
+              <Field
+                label="Questões discursivas / Redações"
+                type="number"
+                value={String(metadata.discursiveQuestionCount ?? 0)}
+                onChange={(value) => updateMetadata("discursiveQuestionCount", Number(value))}
               />
 
               <div className="md:col-span-2">
@@ -387,7 +399,10 @@ export function NewExamFlow() {
                 <CheckCircle2 className="text-success shrink-0 mt-0.5" size={18} />
                 <div>
                   <p className="font-semibold text-slate-900">Mapeamento de Questões</p>
-                  <p className="text-slate-600">{metadata.questionCount} questões encontradas no PDF</p>
+                  <p className="text-slate-600">
+                    {metadata.questionCount} objetivas
+                    {(metadata.discursiveQuestionCount ?? 0) > 0 ? ` + ${metadata.discursiveQuestionCount} discursiva` : ""}
+                  </p>
                 </div>
               </div>
 
@@ -434,9 +449,21 @@ export function NewExamFlow() {
                 </p>
               </div>
               <span className="rounded-full bg-primary-50 px-4 py-1.5 text-sm font-semibold text-primary">
-                {metadata.versionName} ({metadata.questionCount} questões)
+                {metadata.versionName} ({metadata.questionCount} objetivas)
               </span>
             </div>
+
+            {(metadata.discursiveQuestionCount ?? 0) > 0 ? (
+              <div className="mb-5 flex items-start gap-3 border-l-4 border-orange-400 bg-orange-50 px-4 py-4 text-orange-950">
+                <TriangleAlert className="mt-0.5 shrink-0 text-orange-600" size={21} />
+                <div>
+                  <p className="font-bold">Esta prova também possui parte discursiva</p>
+                  <p className="mt-1 text-sm leading-6">
+                    Foi identificada {metadata.discursiveQuestionCount} questão discursiva ou redação. Ela não aparece no cartão-resposta e deve ser respondida no próprio PDF.
+                  </p>
+                </div>
+              </div>
+            ) : null}
 
             <div className="mt-6 grid gap-3 sm:grid-cols-3">
               <Summary label="Questões mapeadas" value={String(metadata.questionCount)} />
