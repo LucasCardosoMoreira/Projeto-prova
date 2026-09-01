@@ -43,7 +43,7 @@ function mergeAiAnswerKeyWithPdfFallback(
     if (!aiItem || aiItem.status === "unknown") return localItem;
     if (localItem.status === "unknown") return { ...localItem, ...aiItem, id: localItem.id, answerKeyId: localItem.answerKeyId };
     if (localItem.status === aiItem.status && localItem.correctAnswer === aiItem.correctAnswer) return localItem;
-    return localItem;
+    return { ...localItem, ...aiItem, id: localItem.id, answerKeyId: localItem.answerKeyId };
   });
 }
 
@@ -137,12 +137,13 @@ export async function processExamFiles(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         examText: examDoc.fullText.slice(0, 15000),
-        answerKeyText: answerKeyDoc.fullText.slice(0, 25000),
+        answerKeyText: answerKeyDoc.fullText.slice(0, 60000),
         fileName: examFile.name,
         questionCount: detection.metadata.questionCount,
         boardHint: detection.detectedBoard,
         answerFormat: detection.answerFormat,
         versionHint: detection.detectedVersion,
+        positionHint: detection.metadata.positionName,
         questions: extractedQuestions.map((question) => ({ number: question.number, text: question.text }))
       })
     });

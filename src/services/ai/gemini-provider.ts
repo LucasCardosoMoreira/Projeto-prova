@@ -116,7 +116,9 @@ ${input.text.slice(0, 10000)}`;
 Analise o texto do gabarito oficial e extraia as respostas para as ${input.questionCount} questões.
 O PDF pode ter texto sem acentos, caracteres trocados ou tabelas quebradas em linhas. Leia a sequência visual de números e alternativas e não adivinhe uma resposta sem evidência.
 
-Regra obrigatória para tabelas: quando houver uma linha de números seguida por uma linha de respostas, alinhe cada posição pelo índice, inclusive símbolos. "01 02 03 04 05" seguido de "X C D C A" significa: 1 anulada, 2=C, 3=D, 4=C, 5=A. "D*" ou "B*" mantém a letra como resposta e recebe status "changed". "X" significa status "cancelled" e correctAnswer null. Nunca pule X nem desloque a coluna seguinte.
+Regra obrigatória para tabelas: quando houver uma linha de números seguida por uma linha de respostas, alinhe cada posição pelo índice, inclusive símbolos. "01 02 03 04 05" seguido de "X C D C A" significa: 1 anulada, 2=C, 3=D, 4=C, 5=A. "D*", "B*" ou "*B" mantém a letra como resposta e recebe status "changed". "X" e asterisco isolado significam status "cancelled" e correctAnswer null. Nunca pule X ou * nem desloque a coluna seguinte.
+
+Quando o PDF reunir vários cargos, turnos ou versões, isole primeiro o bloco correspondente à versão indicada no contexto. Não use o primeiro bloco apenas porque aparece antes no arquivo. Alguns documentos extraem cada par como uma linha com o número e a linha seguinte com a letra; trate isso como uma resposta válida.
 
 Para cada questão, identifique:
 - questionNumber (número inteiro, 1 a ${input.questionCount})
@@ -139,7 +141,7 @@ Retorne estritamente um array JSON com todos os itens de 1 a ${input.questionCou
 ]
 
 Texto do gabarito:
-${input.text.slice(0, 25000)}`;
+${input.text.slice(0, 60000)}`;
 
     const rawJson = await this.callGemini(prompt, true);
     const parsed = JSON.parse(rawJson) as Array<{

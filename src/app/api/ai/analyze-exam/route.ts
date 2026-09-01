@@ -26,6 +26,7 @@ export async function POST(request: Request) {
       boardHint?: string | null;
       answerFormat?: AnswerFormat;
       versionHint?: string | null;
+      positionHint?: string | null;
       questions?: Array<{ number: number; text: string }>;
     };
 
@@ -35,10 +36,11 @@ export async function POST(request: Request) {
 
     const corpusContext = buildBoardRecognitionContext({
       boardHint: body.boardHint,
-      text: body.examText,
+      text: `${body.examText ?? ""}\n${body.answerKeyText ?? ""}`,
       fileName: body.fileName,
       answerFormat: body.answerFormat,
-      versionHint: body.versionHint
+      versionHint: body.versionHint,
+      positionHint: body.positionHint
     });
 
     const jobs = await Promise.all(providers.map(async ({ name, provider }) => {
