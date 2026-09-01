@@ -11,6 +11,7 @@ import {
   type OfflineExamFile,
   type OfflineExamResult,
   type OfflineErrorNotebookItem,
+  type OfflineQuestionAnalysis,
   type OfflineQuestionResult,
   type OfflineUserAnswer
 } from "@/features/offline/local-db";
@@ -216,7 +217,9 @@ async function pullCloudState(): Promise<{ pulled: number; downloadedFiles: numb
     deletedAt: exam.deleted_at,
     syncStatus: "synced" as const
   })) as OfflineExam[];
-  const syncedFiles = fileRecords.filter((file): file is OfflineExamFile => Boolean(file) && shouldWrite("exam_file", file.id));
+  const syncedFiles = fileRecords
+    .filter((file): file is OfflineExamFile => file !== null)
+    .filter((file) => shouldWrite("exam_file", file.id));
   const syncedVersions = (versionsResult.data ?? []).filter((version) => shouldWrite("exam_version", version.id)).map((version) => ({
     id: version.id, examId: version.exam_id, name: version.name, code: version.code, color: version.color,
     isSelected: version.is_selected, confidence: version.confidence, createdAt: version.created_at, syncStatus: "synced" as const
@@ -270,9 +273,9 @@ async function pullCloudState(): Promise<{ pulled: number; downloadedFiles: numb
   const syncedAnalyses = (questionsResult.data ?? []).map((question) => ({
     id: question.id, examId: question.exam_id, questionNumber: question.number, pageStart: question.page_start, pageEnd: question.page_end,
     textContent: question.text_content ?? "", discipline: null, topic: null, subtopic: null,
-    classificationConfidence: question.classification_confidence, classificationSource: question.classification_confidence ? "ai" : "local",
+    classificationConfidence: question.classification_confidence, classificationSource: (question.classification_confidence ? "ai" : "local") as const,
     createdAt: question.created_at, syncStatus: "synced" as const
-  }));
+  })) as OfflineQuestionAnalysis[];
   const syncedErrorNotebookItems = (errorNotebookResult.data ?? []).filter((item) => shouldWrite("error_notebook_item", item.id)).map((item) => ({
     id: item.id, userId: item.user_id, examId: item.exam_id, attemptId: item.attempt_id, questionId: item.question_id,
     questionNumber: item.question_number, userAnswer: item.user_answer, correctAnswer: item.correct_answer, status: item.status,
