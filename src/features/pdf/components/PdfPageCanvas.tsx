@@ -244,8 +244,9 @@ export function PdfPageCanvas({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         style={{
-          // touchAction "none" desativa o scroll do navegador durante a escrita para que o toque desenhe na tela!
-          touchAction: tool === "selection" ? "pan-y pinch-zoom" : "none",
+          // No modo de navegação, o PDF pode ser arrastado em qualquer direção
+          // e ampliado por gesto. Ferramentas de desenho mantêm o toque no canvas.
+          touchAction: tool === "selection" ? "pan-x pan-y pinch-zoom" : "none",
           cursor: tool === "selection" ? "default" : tool === "eraser" ? "cell" : "crosshair"
         }}
       />
