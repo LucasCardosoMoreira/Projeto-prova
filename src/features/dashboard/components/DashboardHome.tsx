@@ -31,7 +31,7 @@ export function DashboardHome() {
     });
   }, []);
 
-  const active = summaries.find((summary) => summary.attempt?.status === "in_progress" || summary.attempt?.status === "paused");
+  const active = summaries.find((summary) => summary.attempt && !summary.result);
   const corrected = summaries.filter((summary) => summary.result);
   const average = corrected.length
     ? Math.round(corrected.reduce((total, summary) => total + (summary.result?.scorePercentage ?? 0), 0) / corrected.length)
@@ -73,7 +73,7 @@ export function DashboardHome() {
                     <p className="mt-2 text-2xl font-semibold text-primary">{active.exam.title}</p>
                   </div>
                   <Link
-                    href={`/exams/${active.exam.id}/attempt/${active.attempt?.id}`}
+                    href={`/exams/${active.exam.id}/attempt/${active.attempt!.id}`}
                     className="flex size-16 items-center justify-center rounded-xl bg-primary-50 text-primary transition hover:bg-primary-100"
                     aria-label="Retomar resolução"
                   >
@@ -86,7 +86,7 @@ export function DashboardHome() {
                   <MiniMetric label="Página" value={String(active.attempt?.currentPage ?? 1)} />
                   <MiniMetric label="Sincronização" value={active.exam.syncStatus === "synced" ? "Nuvem" : "Offline"} />
                 </div>
-                <ButtonLink href={`/exams/${active.exam.id}/attempt/${active.attempt?.id}`} className="mt-6 w-full" icon={<ArrowRight size={19} />}>Retomar resolução</ButtonLink>
+                <ButtonLink href={`/exams/${active.exam.id}/attempt/${active.attempt!.id}`} className="mt-6 w-full" icon={<ArrowRight size={19} />}>Retomar resolução</ButtonLink>
               </>
             ) : (
               <div className="grid gap-6 md:grid-cols-[1fr_auto] md:items-center">
@@ -105,7 +105,7 @@ export function DashboardHome() {
             <h2 className="mb-4 text-xl font-bold">Em andamento</h2>
             <div className="grid gap-4 md:grid-cols-2">
               {summaries
-                .filter((summary) => summary.attempt && summary.attempt.status !== "corrected")
+                .filter((summary) => summary.attempt && !summary.result)
                 .slice(0, 4)
                 .map((summary) => (
                   <Card key={summary.exam.id} className="p-5">
@@ -120,11 +120,18 @@ export function DashboardHome() {
                       <span className="text-sm font-semibold text-slate-600">{summary.answeredCount}/{summary.exam.questionCount}</span>
                       <DeleteExamButton examId={summary.exam.id} examTitle={summary.exam.title} onDeleted={removeSummary} />
                     </div>
+                    <ButtonLink
+                      href={`/exams/${summary.exam.id}/attempt/${summary.attempt!.id}`}
+                      className="mt-4 w-full"
+                      icon={<ArrowRight size={18} />}
+                    >
+                      Continuar prova
+                    </ButtonLink>
                   </Card>
                 ))}
-              {summaries.length === 0 && (
+              {!summaries.some((summary) => summary.attempt && !summary.result) && (
                 <Card className="p-6 text-slate-600">
-                  Nenhuma prova importada ainda. A primeira deixa o dashboard vivo.
+                  Nenhuma prova em andamento no momento.
                 </Card>
               )}
             </div>
