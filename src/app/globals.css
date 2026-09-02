@@ -158,6 +158,22 @@ html[data-theme="dark"] .shadow-sm {
   box-shadow: 0 18px 42px rgb(15 23 42 / 0.22), 0 2px 7px rgb(15 23 42 / 0.12);
 }
 
+html[data-theme="dark"] .notebook-page-sheet {
+  background-color: #fff !important;
+  color: #0f172a;
+  border-color: #b8c5d5;
+}
+
+html[data-theme="dark"] .notebook-zoom-controls {
+  background-color: #131d2f !important;
+  border-color: #49617f !important;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.32);
+}
+
+html[data-theme="dark"] .notebook-zoom-controls .toolbar-button {
+  color: #dbeafe;
+}
+
 html[data-theme="dark"] .notebook-workspace {
   background-color: #202b40;
 }

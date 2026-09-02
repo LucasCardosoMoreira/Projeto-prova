@@ -51,7 +51,7 @@ export function pageBackgroundStyle(background: NotebookPageBackground): CSSProp
       backgroundColor: "#fff",
       backgroundImage: "linear-gradient(to right, transparent 0, transparent 7.5%, #fb7185 7.5%, #fb7185 calc(7.5% + 1px), transparent calc(7.5% + 1px)), repeating-linear-gradient(to bottom, transparent 0, transparent 31px, #a9bfdc 31px, #a9bfdc 33px)",
       backgroundSize: "100% 100%, 100% 33px",
-      backgroundPosition: "0 0, 0 28px",
+      backgroundPosition: "0 0, 0 0",
       backgroundRepeat: "no-repeat, repeat"
     };
   }
