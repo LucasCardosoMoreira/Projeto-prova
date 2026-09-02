@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ChevronDown, ChevronUp, Copy, Eraser, FilePlus2, FileText, FolderPlus, Hand, Highlighter, ImagePlus, LibraryBig, Maximize2, Minimize2, MoreHorizontal, MousePointer2, PenLine, Plus, Redo2, RotateCcw, Search, Shapes, TextCursorInput, Trash2, Undo2, Video
+  ArrowLeft, ChevronDown, ChevronUp, Copy, Eraser, Expand, FilePlus2, FileText, FolderPlus, Hand, Highlighter, ImagePlus, LibraryBig, Maximize2, Minimize2, MoreHorizontal, MousePointer2, PenLine, Plus, Redo2, RotateCcw, Search, Shapes, Shrink, TextCursorInput, Trash2, Undo2, Video
 } from "lucide-react";
 import type { NotebookElement, NotebookPageBackground, NotebookPageType } from "@/types/domain";
 import {
@@ -44,6 +44,7 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
   const [shape, setShape] = useState<NotebookShape>("rectangle");
   const [color, setColor] = useState("#4f46e5");
   const [strokeWidth, setStrokeWidth] = useState(4);
+  const [controlSize, setControlSize] = useState<"compact" | "default" | "large">("default");
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
   const [newPageOpen, setNewPageOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -85,6 +86,9 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
 
   const activePage = bundle?.pages.find((page) => page.id === activePageId) ?? null;
   const pageElements = useMemo(() => bundle?.elements.filter((element) => element.pageId === activePageId) ?? [], [activePageId, bundle?.elements]);
+  const selectedElement = useMemo(() => pageElements.find((element) => element.id === selectedElementId) ?? null, [pageElements, selectedElementId]);
+  const controlButtonClass = controlSize === "compact" ? "size-9" : controlSize === "large" ? "size-12" : "size-11";
+  const controlIconSize = controlSize === "compact" ? 17 : controlSize === "large" ? 23 : 20;
 
   async function createPage(input: { pageType: NotebookPageType; orientation: "portrait" | "landscape" | null; backgroundType: NotebookPageBackground; width?: number; height?: number; unit?: "mm" | "px" | "world"; title?: string }) {
     const preset = getPagePreset(input.pageType);
@@ -117,6 +121,24 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
 
   async function updateElement(element: NotebookElement) {
     await saveOfflineNotebookElement({ ...element, deletedAt: null });
+    await refresh();
+  }
+
+  async function resizeSelectedElement(multiplier: number) {
+    if (!selectedElement || !activePage) return;
+    const minDimension = activePage.pageType === "infinite" ? 28 : 0.05;
+    const fontSize = Number(selectedElement.payload.fontSize ?? 18);
+    await updateElement({
+      ...selectedElement,
+      width: selectedElement.width === null ? null : Math.max(minDimension, selectedElement.width * multiplier),
+      height: selectedElement.height === null ? null : Math.max(minDimension, selectedElement.height * multiplier),
+      payload: selectedElement.elementType === "text" ? { ...selectedElement.payload, fontSize: Math.max(10, Math.round(fontSize * multiplier)) } : selectedElement.payload
+    });
+  }
+
+  async function changePageBackground(backgroundType: NotebookPageBackground) {
+    if (!activePage) return;
+    await updateOfflineNotebookPage(activePage.id, { backgroundType });
     await refresh();
   }
 
@@ -213,11 +235,14 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
 
           <section className="relative flex min-w-0 flex-1 flex-col">
             <div className="flex min-h-14 items-center gap-1 overflow-x-auto border-b border-border bg-white px-2 py-1.5 md:justify-center">
-              {tools.map((item) => { const Icon = item.icon; return <button key={item.id} type="button" onClick={() => setTool(item.id)} title={item.label} aria-label={item.label} className={`flex size-11 shrink-0 items-center justify-center rounded-lg transition ${tool === item.id ? "bg-primary text-white" : "text-slate-700 hover:bg-primary-50"}`}><Icon size={20} /></button>; })}
+              {tools.map((item) => { const Icon = item.icon; return <button key={item.id} type="button" onClick={() => setTool(item.id)} title={item.label} aria-label={item.label} className={`flex ${controlButtonClass} shrink-0 items-center justify-center rounded-lg transition ${tool === item.id ? "bg-primary text-white" : "text-slate-700 hover:bg-primary-50"}`}><Icon size={controlIconSize} /></button>; })}
               {tool === "shape" ? <select aria-label="Tipo de forma" className="h-10 shrink-0 rounded-lg border border-border bg-white px-2 text-xs font-bold text-slate-700" value={shape} onChange={(event) => setShape(event.target.value as NotebookShape)}><option value="rectangle">Retângulo</option><option value="circle">Círculo</option><option value="triangle">Triângulo</option><option value="line">Linha</option></select> : null}
               <span className="mx-1 h-7 w-px shrink-0 bg-border" />
               <input type="color" value={color} onChange={(event) => setColor(event.target.value)} aria-label="Cor da anotação" className="size-10 shrink-0 cursor-pointer rounded-lg border border-border p-1" />
               <label className="hidden shrink-0 items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600 sm:flex"><span>{strokeWidth}px</span><input className="w-16 accent-primary" type="range" min={2} max={18} value={strokeWidth} onChange={(event) => setStrokeWidth(Number(event.target.value))} /></label>
+              <select aria-label="Fundo da página" title="Fundo da página" value={activePage?.backgroundType ?? "blank"} onChange={(event) => changePageBackground(event.target.value as NotebookPageBackground)} className="h-10 shrink-0 rounded-lg border border-border bg-white px-2 text-xs font-bold text-slate-700"><option value="blank">Sem pauta</option><option value="ruled">Pauta</option><option value="grid">Grade</option><option value="dotted">Pontos</option><option value="dark">Escuro</option></select>
+              <select aria-label="Tamanho dos ícones" title="Tamanho dos ícones" value={controlSize} onChange={(event) => setControlSize(event.target.value as "compact" | "default" | "large")} className="h-10 shrink-0 rounded-lg border border-border bg-white px-2 text-xs font-bold text-slate-700"><option value="compact">Ícones P</option><option value="default">Ícones M</option><option value="large">Ícones G</option></select>
+              {selectedElement ? <><button className="toolbar-button shrink-0" title="Diminuir item selecionado" aria-label="Diminuir item selecionado" onClick={() => resizeSelectedElement(0.85)}><Shrink size={18} /></button><button className="toolbar-button shrink-0" title="Aumentar item selecionado" aria-label="Aumentar item selecionado" onClick={() => resizeSelectedElement(1.18)}><Expand size={18} /></button></> : null}
               <button className="toolbar-button shrink-0" title="Adicionar imagem" onClick={() => imageInputRef.current?.click()}><ImagePlus size={19} /></button>
               <button className="toolbar-button shrink-0" title="Importar PDF" onClick={() => pdfInputRef.current?.click()}><FileText size={19} /></button>
               <button className="toolbar-button shrink-0" title="Adicionar vídeo do YouTube" onClick={addYouTube}><Video size={19} /></button>

@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { NotebookPage, NotebookPageBackground, NotebookPageType } from "@/types/domain";
+import type { NotebookCoverType, NotebookPage, NotebookPageBackground, NotebookPageType } from "@/types/domain";
 
 export const NOTEBOOK_PAGE_PRESETS: Array<{
   id: NotebookPageType;
@@ -21,12 +21,20 @@ export const NOTEBOOK_PAGE_PRESETS: Array<{
 ];
 
 export const NOTEBOOK_BACKGROUNDS: Array<{ id: NotebookPageBackground; label: string }> = [
-  { id: "blank", label: "Branco" },
-  { id: "ruled", label: "Pautado" },
+  { id: "blank", label: "Sem pauta" },
+  { id: "ruled", label: "Pauta suave" },
   { id: "grid", label: "Quadriculado" },
   { id: "dotted", label: "Pontilhado" },
   { id: "dark", label: "Escuro" }
 ];
+
+export const NOTEBOOK_COVER_TEMPLATES = [
+  { id: "study-blue", label: "Estudo azul", background: "linear-gradient(135deg, #1d4ed8 0 48%, #0f172a 48% 100%)" },
+  { id: "mint-note", label: "Nota verde", background: "linear-gradient(135deg, #0f766e 0 50%, #134e4a 50% 100%)" },
+  { id: "coral-plan", label: "Plano coral", background: "linear-gradient(135deg, #e11d48 0 48%, #881337 48% 100%)" },
+  { id: "gold-focus", label: "Foco dourado", background: "linear-gradient(135deg, #b45309 0 50%, #78350f 50% 100%)" },
+  { id: "violet-book", label: "Livro violeta", background: "linear-gradient(135deg, #7c3aed 0 48%, #312e81 48% 100%)" }
+] as const;
 
 export function getPagePreset(pageType: NotebookPageType) {
   return NOTEBOOK_PAGE_PRESETS.find((preset) => preset.id === pageType) ?? NOTEBOOK_PAGE_PRESETS[0];
@@ -39,7 +47,11 @@ export function getNotebookPageAspect(page: Pick<NotebookPage, "pageType" | "wid
 
 export function pageBackgroundStyle(background: NotebookPageBackground): CSSProperties {
   if (background === "ruled") {
-    return { backgroundColor: "#fff", backgroundImage: "repeating-linear-gradient(to bottom, transparent 0, transparent 31px, #dbe4f0 32px)" };
+    return {
+      backgroundColor: "#fff",
+      backgroundImage: "linear-gradient(to right, transparent 0, transparent 7.5%, #fecaca 7.5%, #fecaca calc(7.5% + 1px), transparent calc(7.5% + 1px)), repeating-linear-gradient(to bottom, transparent 0, transparent 35px, #dbeafe 36px)",
+      backgroundPosition: "0 0, 0 28px"
+    };
   }
   if (background === "grid") {
     return { backgroundColor: "#fff", backgroundImage: "linear-gradient(#dbe4f0 1px, transparent 1px), linear-gradient(90deg, #dbe4f0 1px, transparent 1px)", backgroundSize: "26px 26px" };
@@ -49,6 +61,14 @@ export function pageBackgroundStyle(background: NotebookPageBackground): CSSProp
   }
   if (background === "dark") return { backgroundColor: "#172033", color: "#f8fafc" };
   return { backgroundColor: "#fff" };
+}
+
+export function notebookCoverStyle(coverType: NotebookCoverType, coverValue: string): CSSProperties {
+  if (coverType === "template") {
+    const template = NOTEBOOK_COVER_TEMPLATES.find((item) => item.id === coverValue);
+    if (template) return { background: template.background };
+  }
+  return { backgroundColor: coverValue || "#4f46e5" };
 }
 
 export function getYouTubeVideoId(value: string) {

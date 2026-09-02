@@ -1093,6 +1093,7 @@ export async function createOfflineNotebook(input: {
   title: string;
   description?: string | null;
   category?: string | null;
+  coverType?: OfflineNotebook["coverType"];
   coverValue?: string;
   icon?: string;
   isFavorite?: boolean;
@@ -1105,7 +1106,7 @@ export async function createOfflineNotebook(input: {
     title: input.title.trim() || "Caderno sem título",
     description: input.description?.trim() || null,
     category: input.category?.trim() || null,
-    coverType: "color",
+    coverType: input.coverType ?? "color",
     coverValue: input.coverValue || "#4f46e5",
     icon: input.icon || "BookOpen",
     isFavorite: Boolean(input.isFavorite),
@@ -1128,7 +1129,7 @@ export async function loadLocalNotebooks() {
     .filter((notebook) => !notebook.deletedAt);
 }
 
-export async function updateOfflineNotebook(notebookId: string, patch: Partial<Pick<OfflineNotebook, "title" | "description" | "category" | "coverValue" | "icon" | "isFavorite">>) {
+export async function updateOfflineNotebook(notebookId: string, patch: Partial<Pick<OfflineNotebook, "title" | "description" | "category" | "coverType" | "coverValue" | "icon" | "isFavorite">>) {
   const current = await provalabDb.notebooks.get(notebookId);
   if (!current || current.deletedAt) return null;
   const updated = { ...current, ...patch, updatedAt: new Date().toISOString(), syncStatus: "queued" as const };

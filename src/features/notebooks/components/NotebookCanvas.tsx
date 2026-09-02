@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
-import { ExternalLink, FileText, Grip, Minus, Play, Plus, StickyNote } from "lucide-react";
+import { ExternalLink, FileText, Grip, LocateFixed, Minus, Play, Plus, StickyNote } from "lucide-react";
 import type { NotebookElement } from "@/types/domain";
 import type { OfflineNotebookFile, OfflineNotebookPage } from "@/features/offline/local-db";
 import { getNotebookPageAspect, pageBackgroundStyle, viewportToWorld, worldToViewport } from "@/features/notebooks/notebook-utils";
@@ -85,14 +85,15 @@ export function NotebookCanvas({
     const host = hostRef.current;
     const context = canvas?.getContext("2d");
     if (!canvas || !host || !context) return;
-    const rect = host.getBoundingClientRect();
+    const canvasWidth = Math.max(1, host.clientWidth);
+    const canvasHeight = Math.max(1, host.clientHeight);
     const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.floor(rect.width * ratio));
-    canvas.height = Math.max(1, Math.floor(rect.height * ratio));
-    canvas.style.width = `${rect.width}px`;
-    canvas.style.height = `${rect.height}px`;
+    canvas.width = Math.floor(canvasWidth * ratio);
+    canvas.height = Math.floor(canvasHeight * ratio);
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, rect.width, rect.height);
+    context.clearRect(0, 0, canvasWidth, canvasHeight);
 
     const paint = (payload: StrokePayload) => {
       if (!payload.points.length) return;
@@ -106,7 +107,7 @@ export function NotebookCanvas({
       context.globalCompositeOperation = payload.tool === "highlighter" ? "multiply" : "source-over";
       const pointToCanvas = (point: StrokePayload["points"][number]) => isInfinite
         ? worldToViewport(point, camera)
-        : { x: point.x * rect.width, y: point.y * rect.height };
+        : { x: point.x * canvasWidth, y: point.y * canvasHeight };
       const first = pointToCanvas(payload.points[0]);
       if (payload.points.length === 1) {
         context.beginPath();
@@ -163,6 +164,10 @@ export function NotebookCanvas({
     if (tool === "text") {
       const point = getCanvasPoint(event);
       setTextDraft({ ...point, value: "" });
+      return;
+    }
+    if (tool === "selection") {
+      onSelectElement(null);
       return;
     }
     if (tool === "shape") {
@@ -244,12 +249,31 @@ export function NotebookCanvas({
     setViewport(next, true);
   }
 
+  function centerContent() {
+    if (!isInfinite) return;
+    const host = hostRef.current;
+    const bounds = getContentBounds(elements);
+    if (!host || !bounds) {
+      setViewport({ x: 0, y: 0, zoom: 1 }, true);
+      return;
+    }
+    const padding = 120;
+    const contentWidth = Math.max(bounds.maxX - bounds.minX, 80);
+    const contentHeight = Math.max(bounds.maxY - bounds.minY, 80);
+    const zoom = Math.max(0.35, Math.min(3.5, Math.min(host.clientWidth / (contentWidth + padding * 2), host.clientHeight / (contentHeight + padding * 2))));
+    setViewport({
+      x: bounds.minX - (host.clientWidth / zoom - contentWidth) / 2,
+      y: bounds.minY - (host.clientHeight / zoom - contentHeight) / 2,
+      zoom
+    }, true);
+  }
+
   return (
     <div ref={viewportRef} className={`relative flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain ${isInfinite ? "bg-slate-200" : "bg-slate-200/90 p-6 md:p-10"}`} onWheel={handleWheel}>
       <div
         ref={hostRef}
         className={`relative shrink-0 overflow-hidden shadow-[0_18px_46px_rgba(15,23,42,0.2)] ring-1 ring-slate-300 ${isInfinite ? "h-full w-full bg-white" : "w-full max-w-[980px] bg-white"}`}
-        style={isInfinite ? { touchAction: "none", backgroundColor: page.backgroundType === "dark" ? "#172033" : "#fff", backgroundImage: page.backgroundType === "grid" ? "linear-gradient(#d7dfec 1px,transparent 1px),linear-gradient(90deg,#d7dfec 1px,transparent 1px)" : page.backgroundType === "dotted" ? "radial-gradient(#bac6d8 1px,transparent 1px)" : undefined, backgroundSize: page.backgroundType === "grid" ? `${24 * camera.zoom}px ${24 * camera.zoom}px` : page.backgroundType === "dotted" ? `${18 * camera.zoom}px ${18 * camera.zoom}px` : undefined } : { touchAction: "none", aspectRatio: `${physicalAspect}`, ...pageBackgroundStyle(page.backgroundType), zoom: camera.zoom }}
+        style={isInfinite ? { touchAction: "none", backgroundColor: page.backgroundType === "dark" ? "#172033" : "#fff", backgroundImage: page.backgroundType === "ruled" ? "linear-gradient(to right, transparent 0, transparent 7.5%, #fecaca 7.5%, #fecaca calc(7.5% + 1px), transparent calc(7.5% + 1px)), repeating-linear-gradient(to bottom, transparent 0, transparent 35px, #dbeafe 36px)" : page.backgroundType === "grid" ? "linear-gradient(#d7dfec 1px,transparent 1px),linear-gradient(90deg,#d7dfec 1px,transparent 1px)" : page.backgroundType === "dotted" ? "radial-gradient(#bac6d8 1px,transparent 1px)" : undefined, backgroundPosition: page.backgroundType === "ruled" ? "0 0, 0 28px" : undefined, backgroundSize: page.backgroundType === "grid" ? `${24 * camera.zoom}px ${24 * camera.zoom}px` : page.backgroundType === "dotted" ? `${18 * camera.zoom}px ${18 * camera.zoom}px` : undefined } : { touchAction: "none", aspectRatio: `${physicalAspect}`, ...pageBackgroundStyle(page.backgroundType), zoom: camera.zoom }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -262,7 +286,7 @@ export function NotebookCanvas({
         ))}
         {textDraft ? <textarea autoFocus className="absolute z-30 min-h-12 min-w-48 resize rounded border-2 border-primary bg-white/95 p-2 text-base shadow-lg outline-none" style={positionStyle(textDraft, isInfinite, camera, 0.42, null)} value={textDraft.value} onPointerDown={(event) => event.stopPropagation()} onChange={(event) => setTextDraft({ ...textDraft, value: event.target.value })} onBlur={commitText} onKeyDown={(event) => { if (event.key === "Escape") setTextDraft(null); if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) commitText(); }} placeholder="Escreva aqui" /> : null}
       </div>
-      <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 p-1 shadow-sm"><button type="button" className="toolbar-button size-9" aria-label="Diminuir zoom" title="Diminuir zoom" onPointerDown={(event) => event.stopPropagation()} onClick={() => adjustZoom(0.85)}><Minus size={16} /></button><span className="min-w-12 text-center text-xs font-bold text-slate-700">{Math.round(camera.zoom * 100)}%</span><button type="button" className="toolbar-button size-9" aria-label="Aumentar zoom" title="Aumentar zoom" onPointerDown={(event) => event.stopPropagation()} onClick={() => adjustZoom(1.15)}><Plus size={16} /></button></div>
+      <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 p-1 shadow-sm">{isInfinite ? <button type="button" className="toolbar-button size-9" aria-label="Centralizar conteúdo" title="Centralizar conteúdo" onPointerDown={(event) => event.stopPropagation()} onClick={centerContent}><LocateFixed size={16} /></button> : null}<button type="button" className="toolbar-button size-9" aria-label="Diminuir zoom" title="Diminuir zoom" onPointerDown={(event) => event.stopPropagation()} onClick={() => adjustZoom(0.85)}><Minus size={16} /></button><span className="min-w-12 text-center text-xs font-bold text-slate-700">{Math.round(camera.zoom * 100)}%</span><button type="button" className="toolbar-button size-9" aria-label="Aumentar zoom" title="Aumentar zoom" onPointerDown={(event) => event.stopPropagation()} onClick={() => adjustZoom(1.15)}><Plus size={16} /></button></div>
     </div>
   );
 }
@@ -334,4 +358,26 @@ function findStrokeAt(elements: NotebookElement[], point: { x: number; y: number
     const points = (element.payload as StrokePayload).points ?? [];
     return points.some((candidate) => Math.hypot(candidate.x - point.x, candidate.y - point.y) <= threshold);
   });
+}
+
+function getContentBounds(elements: NotebookElement[]) {
+  const points: Array<{ x: number; y: number }> = [];
+
+  for (const element of elements) {
+    if (element.elementType === "stroke" || element.elementType === "highlight") {
+      points.push(...((element.payload as StrokePayload).points ?? []).map(({ x, y }) => ({ x, y })));
+      continue;
+    }
+    const width = element.width ?? 260;
+    const height = element.height ?? 160;
+    points.push({ x: element.x, y: element.y }, { x: element.x + width, y: element.y + height });
+  }
+
+  if (!points.length) return null;
+  return points.reduce((bounds, point) => ({
+    minX: Math.min(bounds.minX, point.x),
+    minY: Math.min(bounds.minY, point.y),
+    maxX: Math.max(bounds.maxX, point.x),
+    maxY: Math.max(bounds.maxY, point.y)
+  }), { minX: points[0].x, minY: points[0].y, maxX: points[0].x, maxY: points[0].y });
 }

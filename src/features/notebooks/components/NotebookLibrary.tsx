@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { LibraryLoadingState } from "@/components/ui/library-loading-state";
 import { createOfflineNotebook, deleteOfflineNotebook, loadLocalNotebooks, type OfflineNotebook, updateOfflineNotebook } from "@/features/offline/local-db";
 import { synchronizeCloudState } from "@/features/offline/sync-queue";
+import { NOTEBOOK_COVER_TEMPLATES, notebookCoverStyle } from "@/features/notebooks/notebook-utils";
 
 const coverColors = ["#4f46e5", "#0f766e", "#2563eb", "#be123c", "#a16207", "#334155"];
 
@@ -20,7 +21,9 @@ export function NotebookLibrary() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("");
+  const [coverMode, setCoverMode] = useState<"color" | "template">("color");
   const [coverValue, setCoverValue] = useState(coverColors[0]);
+  const [templateValue, setTemplateValue] = useState<(typeof NOTEBOOK_COVER_TEMPLATES)[number]["id"]>(NOTEBOOK_COVER_TEMPLATES[0].id);
 
   const refresh = () => loadLocalNotebooks().then(setNotebooks).catch(() => setNotebooks([]));
 
@@ -58,11 +61,14 @@ export function NotebookLibrary() {
 
   async function createNotebook() {
     if (!title.trim()) return;
-    const notebook = await createOfflineNotebook({ title, description, category, coverValue });
+    const notebook = await createOfflineNotebook({ title, description, category, coverType: coverMode, coverValue: coverMode === "template" ? templateValue : coverValue });
     setCreating(false);
     setTitle("");
     setDescription("");
     setCategory("");
+    setCoverMode("color");
+    setCoverValue(coverColors[0]);
+    setTemplateValue(NOTEBOOK_COVER_TEMPLATES[0].id);
     await refresh();
     window.location.assign(`/notebooks/${notebook.id}`);
   }
@@ -110,7 +116,7 @@ export function NotebookLibrary() {
           {visibleNotebooks.map((notebook) => (
             <Card key={notebook.id} className="group relative overflow-hidden p-0">
               <Link href={`/notebooks/${notebook.id}`} className="block p-5">
-                <div className="flex h-36 items-end rounded-lg p-5 text-white shadow-inner" style={{ backgroundColor: notebook.coverValue }}>
+                <div className="flex h-36 items-end rounded-lg p-5 text-white shadow-inner" style={notebookCoverStyle(notebook.coverType, notebook.coverValue)}>
                   <BookOpen size={34} />
                   <span className="ml-3 text-xl font-bold">{notebook.title}</span>
                 </div>
@@ -148,7 +154,7 @@ export function NotebookLibrary() {
               <label className="block text-sm font-semibold">Nome<input autoFocus className="mt-2 min-h-12 w-full rounded-lg border border-border px-3 outline-none ring-primary/20 focus:ring-4" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ex.: Banco de Dados" /></label>
               <label className="block text-sm font-semibold">Descrição opcional<input className="mt-2 min-h-12 w-full rounded-lg border border-border px-3 outline-none ring-primary/20 focus:ring-4" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Aulas, exercícios e revisões" /></label>
               <label className="block text-sm font-semibold">Categoria opcional<input className="mt-2 min-h-12 w-full rounded-lg border border-border px-3 outline-none ring-primary/20 focus:ring-4" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Concurso, faculdade ou pessoal" /></label>
-              <div><p className="text-sm font-semibold">Capa</p><div className="mt-2 flex gap-3">{coverColors.map((color) => <button key={color} type="button" onClick={() => setCoverValue(color)} aria-label={`Capa ${color}`} className={`size-10 rounded-full border-4 ${coverValue === color ? "border-slate-950" : "border-white"}`} style={{ backgroundColor: color }} />)}</div></div>
+              <div><p className="text-sm font-semibold">Capa</p><div className="mt-2 grid grid-cols-2 gap-2"><button type="button" onClick={() => setCoverMode("color")} className={`min-h-11 rounded-lg border px-3 text-sm font-semibold ${coverMode === "color" ? "border-primary bg-primary-50 text-primary" : "border-border text-slate-600"}`}>Cor sólida</button><button type="button" onClick={() => setCoverMode("template")} className={`min-h-11 rounded-lg border px-3 text-sm font-semibold ${coverMode === "template" ? "border-primary bg-primary-50 text-primary" : "border-border text-slate-600"}`}>Modelo</button></div>{coverMode === "color" ? <div className="mt-3 flex flex-wrap items-center gap-3">{coverColors.map((color) => <button key={color} type="button" onClick={() => setCoverValue(color)} aria-label={`Capa ${color}`} className={`size-10 rounded-full border-4 ${coverValue === color ? "border-slate-950" : "border-white"}`} style={{ backgroundColor: color }} />)}<label className="relative flex size-10 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-slate-400 bg-white text-xs font-bold text-slate-500" title="Escolher outra cor"><span>+</span><input aria-label="Escolher cor da capa" type="color" value={coverValue} onChange={(event) => setCoverValue(event.target.value)} className="absolute inset-0 cursor-pointer opacity-0" /></label></div> : <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{NOTEBOOK_COVER_TEMPLATES.map((template) => <button key={template.id} type="button" onClick={() => setTemplateValue(template.id)} className={`h-20 rounded-lg border-2 p-2 text-left text-xs font-bold text-white ${templateValue === template.id ? "border-slate-950 ring-2 ring-primary/25" : "border-white"}`} style={{ background: template.background }}><span className="rounded bg-black/20 px-1.5 py-1">{template.label}</span></button>)}</div>}</div>
             </div>
             <div className="mt-7 flex justify-end gap-3"><Button variant="secondary" onClick={() => setCreating(false)}>Cancelar</Button><Button disabled={!title.trim()} onClick={createNotebook}>Criar caderno</Button></div>
           </Card>
