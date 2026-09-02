@@ -4,6 +4,7 @@ import { AccountAccess } from "@/components/layout/AccountAccess";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { MobileNavigation } from "@/components/layout/MobileNavigation";
 import { NavigationRail } from "@/components/layout/NavigationRail";
+import { ThemeToggle } from "@/components/layout/ThemeToggle";
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
@@ -17,6 +18,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <BrandMark />
         </div>
         <div className="flex items-center gap-2">
+          <ThemeToggle />
           <button className="flex size-12 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100" aria-label="Buscar">
             <Search aria-hidden="true" size={22} />
           </button>

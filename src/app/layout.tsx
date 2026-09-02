@@ -3,6 +3,16 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import { PwaRegister } from "@/components/layout/PwaRegister";
 
+const themeScript = `
+  try {
+    const theme = localStorage.getItem("provalab:theme");
+    if (theme === "dark" || theme === "light") {
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.style.colorScheme = theme;
+    }
+  } catch {}
+`;
+
 export const metadata: Metadata = {
   title: {
     default: "ProvaLab",
@@ -35,7 +45,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body>
         <PwaRegister />
         {children}
