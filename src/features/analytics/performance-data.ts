@@ -154,7 +154,7 @@ export function buildPerformanceView(
 
     if (analysis?.discipline?.trim()) classified += 1;
 
-    const discipline = disciplineMap.get(disciplineId) ?? {
+    const discipline: MutableDiscipline = disciplineMap.get(disciplineId) ?? {
       ...EMPTY_AGGREGATE,
       id: disciplineId,
       label: disciplineLabel,
