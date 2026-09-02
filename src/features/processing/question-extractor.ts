@@ -13,9 +13,17 @@ export interface ExtractedQuestion {
 const QUESTION_MARKER = /(?:^|\n)\s*[\u25ac\u25a0\u25a1\-\u2013\u2014]*\s*(?:quest(?:[aã\uFFFD])o|q\.)\s*(\d{1,3})\s*(?:[-.:\u25ac\u25a0\u25a1]|\u2013)*/gim;
 const CEBRASPE_ITEM_MARKER = /(?:^|\n)\s*(\d{1,3})\s+(?=[A-Z\u00C0-\u00DC])/gm;
 const NUMBERED_QUESTION_MARKER = /(?:^|\n)[ \t]*(\d{1,3})(?:[ \t]*[.)\-:\u2013][ \t]+|[ \t]+(?=[A-Z\u00C0-\u00DC])|[ \t]*(?=\n))/gm;
+const PAGE_SEPARATOR = "\n\f\n";
 
 function collectOptionMarkers(source: string) {
   return Array.from(source.matchAll(/(?:^|\n|[ \t])\(?([A-E])\)[ \t]+/gi)).map((match) => match[1].toUpperCase());
+}
+
+function stopAtCompletedObjectivePage(source: string) {
+  const pageEnd = source.indexOf("\f");
+  if (pageEnd < 0) return source;
+  const firstPage = source.slice(0, pageEnd);
+  return new Set(collectOptionMarkers(firstPage)).size >= 3 ? firstPage : source;
 }
 
 export function findNumberedObjectiveQuestionMarkers(source: string, maxQuestionNumber = 300) {
@@ -28,7 +36,7 @@ export function findNumberedObjectiveQuestionMarkers(source: string, maxQuestion
     if (candidate.number < 1 || candidate.number > maxQuestionNumber) return false;
     const nextSequential = candidates.slice(index + 1).find((item) => item.number === candidate.number + 1);
     const end = nextSequential?.start ?? source.length;
-    const block = source.slice(candidate.start, end);
+    const block = stopAtCompletedObjectivePage(source.slice(candidate.start, end));
     const optionMarkers = collectOptionMarkers(block);
     const optionLabels = new Set(optionMarkers);
     return optionLabels.size >= 3 && optionMarkers.length <= 6 && block.trim().length >= 80;
@@ -52,7 +60,7 @@ export function extractQuestionsFromPdf(document: ExtractedPdfDocument, expected
 
   for (const page of document.pages) {
     const start = source.length;
-    source += `${page.text}\n`;
+    source += `${page.text}${PAGE_SEPARATOR}`;
     pageOffsets.push({ pageNumber: page.pageNumber, start, end: source.length });
   }
 
@@ -79,12 +87,13 @@ export function extractQuestionsFromPdf(document: ExtractedPdfDocument, expected
     .map((match, index) => {
       const end = matches[index + 1]?.start ?? source.length;
       const pageEnd = pageOffsets.find((page) => end > page.start && end <= page.end)?.pageNumber ?? document.pages.at(-1)?.pageNumber ?? match.pageStart;
+      const questionText = stopAtCompletedObjectivePage(source.slice(match.start, end));
       return {
         number: match.number,
         pageStart: match.pageStart,
         pageEnd,
-        text: source
-          .slice(match.start, end)
+        text: questionText
+          .replace(/\f/g, "\n")
           .replace(/[ \t]+/g, " ")
           .replace(/ *\n */g, "\n")
           .replace(/\n{3,}/g, "\n\n")
