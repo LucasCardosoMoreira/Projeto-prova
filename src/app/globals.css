@@ -40,17 +40,23 @@ body {
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  background: #0d1321;
-  --color-background: #0d1321;
-  --color-surface: #161f31;
-  --color-surface-muted: #202a40;
-  --color-surface-dim: #2a3650;
-  --color-border: #33415c;
-  --color-border-strong: #4a5a78;
+  background: #0b1220;
+  --color-background: #0b1220;
+  --color-surface: #131d2f;
+  --color-surface-muted: #19263d;
+  --color-surface-dim: #25344c;
+  --color-border: #30425f;
+  --color-border-strong: #49617f;
+  --color-primary: #818cf8;
+  --color-primary-50: #202957;
+  --color-primary-100: #2b3973;
+  --color-primary-700: #6366f1;
+  --color-primary-800: #4f46e5;
+  --color-primary-900: #c7d2fe;
 }
 
 html[data-theme="dark"] body {
-  background: #0d1321;
+  background: #0b1220;
   color: #e6edf8;
 }
 
@@ -68,7 +74,7 @@ html[data-theme="dark"] .bg-slate-100 {
 }
 
 html[data-theme="dark"] .bg-slate-200 {
-  background-color: #2a3650 !important;
+  background-color: #25344c !important;
 }
 
 html[data-theme="dark"] .border-slate-100,
@@ -95,6 +101,10 @@ html[data-theme="dark"] .text-slate-300 {
   color: #95a6c1 !important;
 }
 
+html[data-theme="dark"] .text-primary-900 {
+  color: #c7d2fe !important;
+}
+
 html[data-theme="dark"] input,
 html[data-theme="dark"] select,
 html[data-theme="dark"] textarea {
@@ -103,7 +113,20 @@ html[data-theme="dark"] textarea {
 }
 
 html[data-theme="dark"] .toolbar-button:hover:not(:disabled) {
-  background: #283552;
+  background: #283956;
+}
+
+html[data-theme="dark"] .hover\\:bg-slate-50:hover,
+html[data-theme="dark"] .hover\\:bg-slate-100:hover {
+  background-color: #25344c !important;
+}
+
+html[data-theme="dark"] .hover\\:bg-primary-50:hover {
+  background-color: #2b3973 !important;
+}
+
+html[data-theme="dark"] .shadow-sm {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.28);
 }
 
 .notebook-infinite-surface {
@@ -146,6 +169,10 @@ button {
   border: 3px solid transparent;
   border-radius: 999px;
   background-clip: padding-box;
+}
+
+html[data-theme="dark"] ::-webkit-scrollbar-thumb {
+  background: #536682;
 }
 
 .pdf-page-shadow {

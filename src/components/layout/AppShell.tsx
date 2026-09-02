@@ -12,7 +12,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-background text-slate-950">
       <AccountSessionSync>
         <NavigationRail />
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border bg-white/95 px-4 backdrop-blur md:ml-[76px] md:h-20 md:px-8">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border bg-surface/95 px-4 backdrop-blur md:ml-[76px] md:h-20 md:px-8">
           <div className="md:hidden">
             <BrandMark compact />
           </div>

@@ -8,7 +8,7 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
       </span>
       {!compact && (
         <span className="leading-tight">
-          <span className="block text-xl font-bold text-primary-900">ProvaLab</span>
+          <span className="block text-xl font-bold text-primary">ProvaLab</span>
           <span className="block text-xs font-medium text-slate-500">Resolva. Corrija. Evolua.</span>
         </span>
       )}
