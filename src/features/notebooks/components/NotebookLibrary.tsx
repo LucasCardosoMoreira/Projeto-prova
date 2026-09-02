@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { BookOpen, FolderPlus, MoreHorizontal, Search, Star, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, FileUp, FolderPlus, LoaderCircle, MoreHorizontal, Search, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { LibraryLoadingState } from "@/components/ui/library-loading-state";
-import { createOfflineNotebook, deleteOfflineNotebook, loadLocalNotebooks, type OfflineNotebook, updateOfflineNotebook } from "@/features/offline/local-db";
+import { createOfflineNotebook, createOfflineNotebookPage, deleteOfflineNotebook, loadLocalNotebooks, saveOfflineNotebookFile, type OfflineNotebook, updateOfflineNotebook } from "@/features/offline/local-db";
 import { synchronizeCloudState } from "@/features/offline/sync-queue";
 import { NOTEBOOK_COVER_TEMPLATES, notebookCoverStyle } from "@/features/notebooks/notebook-utils";
+import { extractPdfText } from "@/features/processing/pdf-extractor";
 
 const coverColors = ["#4f46e5", "#0f766e", "#2563eb", "#be123c", "#a16207", "#334155"];
 
@@ -24,6 +25,8 @@ export function NotebookLibrary() {
   const [coverMode, setCoverMode] = useState<"color" | "template">("color");
   const [coverValue, setCoverValue] = useState(coverColors[0]);
   const [templateValue, setTemplateValue] = useState<(typeof NOTEBOOK_COVER_TEMPLATES)[number]["id"]>(NOTEBOOK_COVER_TEMPLATES[0].id);
+  const [importProgress, setImportProgress] = useState<{ current: number; total: number; title: string } | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   const refresh = () => loadLocalNotebooks().then(setNotebooks).catch(() => setNotebooks([]));
 
@@ -73,6 +76,47 @@ export function NotebookLibrary() {
     window.location.assign(`/notebooks/${notebook.id}`);
   }
 
+  async function importPdfAsNotebook(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const title = file.name.replace(/\.pdf$/i, "").trim() || "Caderno em PDF";
+    setImportProgress({ current: 0, total: 0, title });
+    try {
+      const document = await extractPdfText(file, 1);
+      const total = Math.max(document.numPages, 1);
+      setImportProgress({ current: 0, total, title });
+
+      const notebook = await createOfflineNotebook({ title, description: `PDF importado com ${total} página${total === 1 ? "" : "s"}`, category: "PDF", coverType: "template", coverValue: "study-blue" });
+      const storedFile = await saveOfflineNotebookFile({ notebookId: notebook.id, file, fileType: "pdf" });
+
+      for (let pageNumber = 1; pageNumber <= total; pageNumber += 1) {
+        await createOfflineNotebookPage({
+          notebookId: notebook.id,
+          title: `Página ${pageNumber}`,
+          pageType: "pdf",
+          width: 210,
+          height: 297,
+          unit: "mm",
+          orientation: "portrait",
+          backgroundType: "blank",
+          sourceType: "pdf_page",
+          sourceFileId: storedFile.id,
+          sourcePdfPage: pageNumber
+        });
+        setImportProgress({ current: pageNumber, total, title });
+      }
+
+      await refresh();
+      window.location.assign(`/notebooks/${notebook.id}`);
+    } catch {
+      setImportProgress(null);
+      window.alert("Não foi possível transformar este arquivo em caderno. Verifique se o PDF abre normalmente e tente outra vez.");
+      await refresh();
+    }
+  }
+
   async function toggleFavorite(notebook: OfflineNotebook) {
     await updateOfflineNotebook(notebook.id, { isFavorite: !notebook.isFavorite });
     refresh();
@@ -94,7 +138,7 @@ export function NotebookLibrary() {
           <h1 className="mt-1 text-4xl font-bold">Meus cadernos</h1>
           <p className="mt-2 text-lg text-slate-600">Organize suas anotações, PDFs e mapas de estudo em um só lugar.</p>
         </div>
-        <Button icon={<FolderPlus size={19} />} onClick={() => setCreating(true)}>Novo caderno</Button>
+        <div className="flex flex-wrap gap-2"><Button variant="secondary" icon={<FileUp size={19} />} onClick={() => pdfInputRef.current?.click()}>Importar PDF</Button><Button icon={<FolderPlus size={19} />} onClick={() => setCreating(true)}>Novo caderno</Button></div>
       </div>
 
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -142,7 +186,7 @@ export function NotebookLibrary() {
           <span className="mx-auto flex size-16 items-center justify-center rounded-lg bg-primary-50 text-primary"><BookOpen size={30} /></span>
           <h2 className="mt-5 text-2xl font-bold">Seu primeiro caderno começa aqui</h2>
           <p className="mx-auto mt-2 max-w-lg text-slate-600">Crie páginas, faça anotações livres e reúna PDFs da sua preparação.</p>
-          <Button className="mt-6" icon={<FolderPlus size={19} />} onClick={() => setCreating(true)}>Criar caderno</Button>
+          <div className="mt-6 flex flex-wrap justify-center gap-3"><Button variant="secondary" icon={<FileUp size={19} />} onClick={() => pdfInputRef.current?.click()}>Importar PDF</Button><Button icon={<FolderPlus size={19} />} onClick={() => setCreating(true)}>Criar caderno</Button></div>
         </Card>
       )}
 
@@ -160,6 +204,8 @@ export function NotebookLibrary() {
           </Card>
         </div>
       ) : null}
+      <input ref={pdfInputRef} className="hidden" type="file" accept="application/pdf,.pdf" onChange={importPdfAsNotebook} />
+      {importProgress ? <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-950/45 p-4 backdrop-blur-sm" role="status" aria-live="polite"><Card className="w-full max-w-md p-7 text-center shadow-2xl"><span className="mx-auto flex size-14 items-center justify-center rounded-lg bg-primary-50 text-primary"><LoaderCircle className="animate-spin" size={28} /></span><h2 className="mt-5 text-xl font-bold">Criando caderno em PDF</h2><p className="mt-2 truncate text-sm text-slate-600">{importProgress.title}</p><div className="mt-6 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${importProgress.total ? Math.round((importProgress.current / importProgress.total) * 100) : 8}%` }} /></div><p className="mt-3 text-sm font-semibold text-slate-700">{importProgress.total ? `${importProgress.current} de ${importProgress.total} páginas prontas` : "Lendo o PDF..."}</p></Card></div> : null}
     </div>
   );
 }
