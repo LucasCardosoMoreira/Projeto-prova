@@ -22,8 +22,8 @@ export const NOTEBOOK_PAGE_PRESETS: Array<{
 
 export const NOTEBOOK_BACKGROUNDS: Array<{ id: NotebookPageBackground; label: string }> = [
   { id: "blank", label: "Sem pauta" },
-  { id: "ruled", label: "Pauta suave" },
-  { id: "grid", label: "Quadriculado" },
+  { id: "ruled", label: "Pauta" },
+  { id: "grid", label: "Grade" },
   { id: "dotted", label: "Pontilhado" },
   { id: "dark", label: "Escuro" }
 ];
@@ -49,8 +49,10 @@ export function pageBackgroundStyle(background: NotebookPageBackground): CSSProp
   if (background === "ruled") {
     return {
       backgroundColor: "#fff",
-      backgroundImage: "linear-gradient(to right, transparent 0, transparent 7.5%, #fecaca 7.5%, #fecaca calc(7.5% + 1px), transparent calc(7.5% + 1px)), repeating-linear-gradient(to bottom, transparent 0, transparent 35px, #dbeafe 36px)",
-      backgroundPosition: "0 0, 0 28px"
+      backgroundImage: "linear-gradient(to right, transparent 0, transparent 7.5%, #fb7185 7.5%, #fb7185 calc(7.5% + 1px), transparent calc(7.5% + 1px)), linear-gradient(to bottom, transparent calc(100% - 1px), #b7cce8 calc(100% - 1px))",
+      backgroundSize: "100% 100%, 100% 3.75%",
+      backgroundPosition: "0 0, 0 3.5%",
+      backgroundRepeat: "no-repeat, repeat-y"
     };
   }
   if (background === "grid") {
