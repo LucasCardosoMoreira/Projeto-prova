@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BookOpen, FolderPlus, MoreHorizontal, Search, Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { LibraryLoadingState } from "@/components/ui/library-loading-state";
 import { createOfflineNotebook, deleteOfflineNotebook, loadLocalNotebooks, type OfflineNotebook, updateOfflineNotebook } from "@/features/offline/local-db";
 import { synchronizeCloudState } from "@/features/offline/sync-queue";
 
@@ -12,6 +13,7 @@ const coverColors = ["#4f46e5", "#0f766e", "#2563eb", "#be123c", "#a16207", "#33
 
 export function NotebookLibrary() {
   const [notebooks, setNotebooks] = useState<OfflineNotebook[]>([]);
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "favorites" | "recent">("all");
   const [creating, setCreating] = useState(false);
@@ -23,7 +25,26 @@ export function NotebookLibrary() {
   const refresh = () => loadLocalNotebooks().then(setNotebooks).catch(() => setNotebooks([]));
 
   useEffect(() => {
-    synchronizeCloudState().catch(() => undefined).finally(refresh);
+    let active = true;
+    const syncPromise = synchronizeCloudState().catch(() => undefined);
+
+    async function load() {
+      const local = await loadLocalNotebooks().catch(() => [] as OfflineNotebook[]);
+      if (!active) return;
+      setNotebooks(local);
+      if (local.length > 0) setLoading(false);
+
+      await syncPromise;
+      const synchronized = await loadLocalNotebooks().catch(() => local);
+      if (!active) return;
+      setNotebooks(synchronized);
+      setLoading(false);
+    }
+
+    load().catch(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
   }, []);
 
   const visibleNotebooks = useMemo(() => {
@@ -56,6 +77,8 @@ export function NotebookLibrary() {
     await deleteOfflineNotebook(notebook.id);
     refresh();
   }
+
+  if (loading) return <LibraryLoadingState label="Carregando seus cadernos..." />;
 
   return (
     <div className="mx-auto max-w-[1480px] space-y-8">

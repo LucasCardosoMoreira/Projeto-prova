@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
+import { LibraryLoadingState } from "@/components/ui/library-loading-state";
 import { DeleteExamButton } from "@/features/exams/components/DeleteExamButton";
 import { StartExamButton } from "@/features/exams/components/StartExamButton";
 import { loadLocalExamSummaries, type ExamSummary } from "@/features/offline/local-db";
@@ -13,12 +14,30 @@ import { synchronizeCloudState } from "@/features/offline/sync-queue";
 
 export function ExamLibrary() {
   const [summaries, setSummaries] = useState<ExamSummary[]>([]);
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
 
   useEffect(() => {
-    synchronizeCloudState()
-      .catch(() => undefined)
-      .finally(() => loadLocalExamSummaries().then(setSummaries).catch(() => setSummaries([])));
+    let active = true;
+    const syncPromise = synchronizeCloudState().catch(() => undefined);
+
+    async function load() {
+      const local = await loadLocalExamSummaries().catch(() => [] as ExamSummary[]);
+      if (!active) return;
+      setSummaries(local);
+      if (local.length > 0) setLoading(false);
+
+      await syncPromise;
+      const synchronized = await loadLocalExamSummaries().catch(() => local);
+      if (!active) return;
+      setSummaries(synchronized);
+      setLoading(false);
+    }
+
+    load().catch(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
   }, []);
 
   const filtered = useMemo(() => {
@@ -37,6 +56,8 @@ export function ExamLibrary() {
   const removeSummary = (examId: string) => {
     setSummaries((current) => current.filter((summary) => summary.exam.id !== examId));
   };
+
+  if (loading) return <LibraryLoadingState label="Carregando suas provas..." />;
 
   return (
     <div className="mx-auto max-w-[1480px] space-y-8">
