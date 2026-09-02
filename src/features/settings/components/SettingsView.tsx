@@ -4,21 +4,25 @@ import { useState } from "react";
 import { DatabaseZap, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { clearOfflineHistory } from "@/features/offline/local-db";
+import { getErrorMessage, resetStudyData } from "@/features/settings/services/study-reset";
 
 export function SettingsView() {
   const [isClearing, setIsClearing] = useState(false);
   const [isCleared, setIsCleared] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleClearHistory() {
-    if (!window.confirm("Apagar todas as provas, PDFs, respostas, resultados, anotações e pendências deste dispositivo? Esta ação não pode ser desfeita.")) {
+    if (!window.confirm("Você vai apagar permanentemente provas, PDFs, respostas, acertos, erros, relatórios, cadernos e anotações desta conta. A conta e o acesso serão mantidos. Deseja continuar?")) {
       return;
     }
 
     setIsClearing(true);
+    setError(null);
     try {
-      await clearOfflineHistory();
+      await resetStudyData();
       setIsCleared(true);
+    } catch (cause) {
+      setError(getErrorMessage(cause));
     } finally {
       setIsClearing(false);
     }
@@ -37,11 +41,12 @@ export function SettingsView() {
             <DatabaseZap size={22} aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-bold text-slate-950">Limpar histórico de provas</h2>
+            <h2 className="text-lg font-bold text-slate-950">Redefinir dados de estudo</h2>
             <p className="mt-1 text-sm leading-6 text-slate-600">
-              Remove provas, PDFs, tentativas, respostas, resultados, anotações, caderno de erros e pendências de sincronização deste dispositivo.
+              Apaga provas, PDFs, tentativas, respostas, acertos, erros, relatórios, anotações, cadernos e pendências de sincronização desta conta. Seu perfil e acesso permanecem intactos.
             </p>
-            {isCleared ? <p className="mt-3 text-sm font-medium text-emerald-700">Histórico apagado deste dispositivo.</p> : null}
+            {error ? <p className="mt-3 text-sm font-medium text-danger">{error}</p> : null}
+            {isCleared ? <p className="mt-3 text-sm font-medium text-emerald-700">Dados de estudo apagados desta conta.</p> : null}
             <Button
               className="mt-5"
               variant="danger"
@@ -50,7 +55,7 @@ export function SettingsView() {
               onClick={handleClearHistory}
               disabled={isClearing || isCleared}
             >
-              {isClearing ? "Apagando..." : isCleared ? "Histórico apagado" : "Apagar histórico"}
+              {isClearing ? "Apagando..." : isCleared ? "Dados apagados" : "Apagar todos os dados"}
             </Button>
           </div>
         </div>

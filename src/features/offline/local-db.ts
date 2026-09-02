@@ -318,7 +318,7 @@ async function runOfflineTransaction(tables: unknown[], scope: () => Promise<voi
   await transaction("rw", tables, scope);
 }
 
-export async function clearOfflineHistory() {
+export async function clearOfflineStudyData() {
   await runOfflineTransaction(
     [
       provalabDb.exams,
@@ -333,6 +333,11 @@ export async function clearOfflineHistory() {
       provalabDb.questionResults,
       provalabDb.errorNotebookItems,
       provalabDb.questionAnalyses,
+      provalabDb.notebooks,
+      provalabDb.notebookSections,
+      provalabDb.notebookPages,
+      provalabDb.notebookElements,
+      provalabDb.notebookFiles,
       provalabDb.syncQueue
     ],
     async () => {
@@ -349,10 +354,19 @@ export async function clearOfflineHistory() {
         provalabDb.questionResults.clear(),
         provalabDb.errorNotebookItems.clear(),
         provalabDb.questionAnalyses.clear(),
+        provalabDb.notebooks.clear(),
+        provalabDb.notebookSections.clear(),
+        provalabDb.notebookPages.clear(),
+        provalabDb.notebookElements.clear(),
+        provalabDb.notebookFiles.clear(),
         provalabDb.syncQueue.clear()
       ]);
     }
   );
+}
+
+export async function clearOfflineHistory() {
+  await clearOfflineStudyData();
 }
 
 export async function deleteOfflineExam(examId: string) {
