@@ -39,13 +39,13 @@ export function MobileNavigation() {
             href={item.href}
             key={item.href}
             className={cn(
-              "flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg px-1 text-xs font-semibold text-slate-600 transition",
+              "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-0.5 text-[10px] font-semibold text-slate-600 transition sm:px-1 sm:text-xs",
               active && "bg-primary-50 text-primary"
             )}
             aria-current={active ? "page" : undefined}
           >
             <Icon aria-hidden="true" size={21} />
-            <span>{item.label}</span>
+            <span className="w-full truncate text-center">{item.label}</span>
           </Link>
         );
       })}

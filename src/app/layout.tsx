@@ -9,6 +9,7 @@ const themeScript = `
     if (theme === "dark" || theme === "light") {
       document.documentElement.dataset.theme = theme;
       document.documentElement.style.colorScheme = theme;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0b1220" : "#4f46e5");
     }
   } catch {}
 `;
@@ -38,8 +39,8 @@ export const viewport: Viewport = {
   themeColor: "#4f46e5",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  maximumScale: 5,
+  userScalable: true,
   viewportFit: "cover"
 };
 

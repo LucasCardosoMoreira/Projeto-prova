@@ -171,10 +171,10 @@ export function NotebookLibrary() {
                 </div>
               </Link>
               <div className="absolute right-3 top-3 flex gap-1">
-                <button type="button" className="flex size-10 items-center justify-center rounded-lg bg-white/90 text-slate-700 shadow-sm" aria-label="Favoritar caderno" onClick={() => toggleFavorite(notebook)}>
+                <button type="button" className="flex size-10 items-center justify-center rounded-lg bg-surface/90 text-slate-700 shadow-sm" aria-label="Favoritar caderno" onClick={() => toggleFavorite(notebook)}>
                   <Star size={18} fill={notebook.isFavorite ? "currentColor" : "none"} className={notebook.isFavorite ? "text-amber-500" : ""} />
                 </button>
-                <button type="button" className="flex size-10 items-center justify-center rounded-lg bg-white/90 text-slate-700 shadow-sm" aria-label="Excluir caderno" onClick={() => removeNotebook(notebook)}>
+                <button type="button" className="flex size-10 items-center justify-center rounded-lg bg-surface/90 text-slate-700 shadow-sm" aria-label="Excluir caderno" onClick={() => removeNotebook(notebook)}>
                   <Trash2 size={18} />
                 </button>
               </div>

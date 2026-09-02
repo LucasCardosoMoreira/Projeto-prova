@@ -28,6 +28,7 @@
 html {
   min-height: 100%;
   background: #f8fafc;
+  overflow-x: clip;
 }
 
 body {
@@ -36,6 +37,7 @@ body {
   color: #0f172a;
   font-family: var(--font-sans);
   letter-spacing: 0;
+  overflow-x: clip;
 }
 
 html[data-theme="dark"] {
@@ -75,6 +77,14 @@ html[data-theme="dark"] .bg-slate-100 {
 
 html[data-theme="dark"] .bg-slate-200 {
   background-color: #25344c !important;
+}
+
+html[data-theme="dark"] .bg-primary-50 {
+  background-color: #202957 !important;
+}
+
+html[data-theme="dark"] .bg-primary-100 {
+  background-color: #2b3973 !important;
 }
 
 html[data-theme="dark"] .border-slate-100,
@@ -123,6 +133,10 @@ html[data-theme="dark"] .hover\\:bg-slate-100:hover {
 
 html[data-theme="dark"] .hover\\:bg-primary-50:hover {
   background-color: #2b3973 !important;
+}
+
+html[data-theme="dark"] .hover\\:bg-primary-100:hover {
+  background-color: #36478c !important;
 }
 
 html[data-theme="dark"] .shadow-sm {

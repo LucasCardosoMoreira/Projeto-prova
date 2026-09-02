@@ -51,14 +51,14 @@ export function DashboardHome() {
   };
 
   return (
-    <div className="mx-auto max-w-[1480px] space-y-8">
-      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
+    <div className="mx-auto min-w-0 max-w-[1480px] space-y-8">
+      <div className="flex min-w-0 flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        <div className="min-w-0">
           <p className="text-sm font-semibold text-primary">Resolva. Corrija. Evolua.</p>
-          <h1 className="mt-2 text-4xl font-bold text-slate-950 md:text-5xl">Bom dia, {displayName}</h1>
+          <h1 className="mt-2 break-words text-3xl font-bold text-slate-950 sm:text-4xl md:text-5xl">Bom dia, {displayName}</h1>
           <p className="mt-3 text-lg text-slate-600">Pronto para continuar seus estudos hoje?</p>
         </div>
-        <ButtonLink href="/exams/new" icon={<UploadCloud size={19} />}>Nova prova</ButtonLink>
+        <ButtonLink href="/exams/new" className="w-full sm:w-auto" icon={<UploadCloud size={19} />}>Nova prova</ButtonLink>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(340px,0.75fr)]">
@@ -66,15 +66,15 @@ export function DashboardHome() {
           <Card className="p-6 md:p-8">
             {active ? (
               <>
-                <div className="mb-6 flex items-start justify-between gap-6">
-                  <div>
+                <div className="mb-6 flex min-w-0 flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
                     <span className="rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-white">Prioridade</span>
                     <h2 className="mt-5 text-2xl font-bold">Continuar prova</h2>
-                    <p className="mt-2 text-2xl font-semibold text-primary">{active.exam.title}</p>
+                    <p className="mt-2 break-words text-xl font-semibold text-primary sm:text-2xl">{active.exam.title}</p>
                   </div>
                   <Link
                     href={`/exams/${active.exam.id}/attempt/${active.attempt!.id}`}
-                    className="flex size-16 items-center justify-center rounded-xl bg-primary-50 text-primary transition hover:bg-primary-100"
+                    className="flex size-14 shrink-0 items-center justify-center self-start rounded-lg bg-primary-50 text-primary transition hover:bg-primary-100 sm:size-16"
                     aria-label="Retomar resolução"
                   >
                       <Play size={26} fill="currentColor" />
@@ -109,7 +109,7 @@ export function DashboardHome() {
                 .slice(0, 4)
                 .map((summary) => (
                   <Card key={summary.exam.id} className="p-5">
-                    <div className="flex items-center gap-4">
+                    <div className="flex min-w-0 items-center gap-4">
                       <span className="flex size-14 items-center justify-center rounded-lg bg-primary-100 text-primary">
                         <BookOpen size={24} />
                       </span>
@@ -170,7 +170,7 @@ export function DashboardHome() {
 
 function MiniMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-border bg-white px-4 py-3">
+    <div className="min-w-0 rounded-lg border border-border bg-white px-4 py-3">
       <p className="text-sm text-slate-600">{label}</p>
       <p className="mt-1 text-lg font-bold">{value}</p>
     </div>

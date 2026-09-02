@@ -30,12 +30,12 @@ export function AccountAccess() {
   return (
     <Link
       href={href}
-      className="flex min-h-11 items-center justify-center gap-2 rounded-full border border-border bg-primary-100 px-3 text-primary transition hover:bg-primary-50"
+      className="flex size-11 shrink-0 items-center justify-center rounded-full border border-border bg-primary-100 text-primary transition hover:bg-primary-50 sm:w-auto sm:gap-2 sm:px-3"
       aria-label={label}
       title={label}
     >
       <Icon aria-hidden="true" size={20} />
-      <span className="text-sm font-semibold">{label}</span>
+      <span className="hidden text-sm font-semibold sm:inline">{label}</span>
     </Link>
   );
 }
