@@ -377,14 +377,15 @@ async function pullNotebookCloudState(): Promise<{ pulled: number; downloadedFil
 
   const queuedIds = new Set((await provalabDb.syncQueue.toArray()).map((item) => item.id));
   const shouldWrite = (entity: string, id: string) => !queuedIds.has(`${entity}:${id}`);
-  const remoteFiles = await Promise.all((filesResult.data ?? []).map(async (file) => {
+  const remoteFiles: Array<OfflineNotebookFile | null> = await Promise.all((filesResult.data ?? []).map(async (file) => {
     const local = await provalabDb.notebookFiles.get(file.id);
     let blob = local?.blob;
-    if (!blob || local.storagePath !== file.storage_path || local.checksum !== file.checksum) {
+    if (!blob || local?.storagePath !== file.storage_path || local?.checksum !== file.checksum) {
       const download = await supabase.storage.from(file.storage_bucket).download(file.storage_path);
       if (download.error || !download.data) return null;
       blob = download.data;
     }
+    if (!blob) return null;
     return {
       id: file.id,
       notebookId: file.notebook_id,
@@ -426,7 +427,9 @@ async function pullNotebookCloudState(): Promise<{ pulled: number; downloadedFil
     payload: row.payload ?? {}, createdAt: row.created_at, updatedAt: row.updated_at, deletedAt: row.deleted_at,
     syncStatus: "synced" as const
   })) as OfflineNotebookElement[];
-  const files = remoteFiles.filter((file): file is OfflineNotebookFile => Boolean(file) && shouldWrite("notebook_file", file.id));
+  const files = remoteFiles
+    .filter((file): file is OfflineNotebookFile => file !== null)
+    .filter((file) => shouldWrite("notebook_file", file.id));
 
   await runCloudTransaction(
     [provalabDb.notebooks, provalabDb.notebookSections, provalabDb.notebookPages, provalabDb.notebookElements, provalabDb.notebookFiles],
