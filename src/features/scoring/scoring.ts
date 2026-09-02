@@ -31,7 +31,15 @@ export function scoreAttempt(
   answerKeyItems: Pick<AnswerKeyItem, "questionNumber" | "correctAnswer" | "status">[],
   policy: CorrectionPolicy = DEFAULT_CORRECTION_POLICY
 ): ScoreSummary {
-  const effectivePolicy: Required<CorrectionPolicy> = { ...DEFAULT_CORRECTION_POLICY, ...policy };
+  const effectivePolicy: Required<CorrectionPolicy> = {
+    cancelledMode: policy.cancelledMode ?? DEFAULT_CORRECTION_POLICY.cancelledMode,
+    correctPoints: policy.correctPoints ?? DEFAULT_CORRECTION_POLICY.correctPoints,
+    incorrectPoints: policy.incorrectPoints ?? DEFAULT_CORRECTION_POLICY.incorrectPoints,
+    blankPoints: policy.blankPoints ?? DEFAULT_CORRECTION_POLICY.blankPoints,
+    maxScore: policy.maxScore ?? DEFAULT_CORRECTION_POLICY.maxScore,
+    minimumScore: policy.minimumScore ?? DEFAULT_CORRECTION_POLICY.minimumScore,
+    minimumPercentage: policy.minimumPercentage ?? DEFAULT_CORRECTION_POLICY.minimumPercentage
+  };
   const answerByQuestion = new Map(answers.map((answer) => [answer.questionNumber, answer]));
   const orderedKeys = [...answerKeyItems].sort((a, b) => a.questionNumber - b.questionNumber);
   const gradableKeys = orderedKeys.filter((key) => key.status !== "unknown");
