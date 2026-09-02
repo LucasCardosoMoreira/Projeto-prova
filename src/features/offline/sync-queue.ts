@@ -4,6 +4,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import { createDefaultNoticeContext } from "@/features/processing/notice-extractor";
 import {
   provalabDb,
+  prepareOfflineWorkspaceForUser,
   type OfflineAnnotationPage,
   type OfflineAnswerKey,
   type OfflineAnswerKeyItem,
@@ -71,6 +72,8 @@ export async function flushSyncQueue(): Promise<SyncReport> {
   } = await supabase.auth.getUser();
 
   if (!user) return { pushed: 0, failed: 0, skipped: 0 };
+
+  await prepareOfflineWorkspaceForUser(user.id);
 
   const items = (await provalabDb.syncQueue.where("status").anyOf("queued", "failed").toArray())
     .sort((a, b) => {

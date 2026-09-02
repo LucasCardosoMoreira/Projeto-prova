@@ -11,7 +11,14 @@ export function createSupabaseBrowserClient() {
   if (!env) return null;
 
   if (!browserClient) {
-    browserClient = createBrowserClient(env.url, env.publishableKey);
+    browserClient = createBrowserClient(env.url, env.publishableKey, {
+      auth: {
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: "pkce",
+        persistSession: true
+      }
+    });
   }
 
   return browserClient;

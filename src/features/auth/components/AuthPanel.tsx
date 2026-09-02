@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
-import { Mail, ShieldCheck } from "lucide-react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ArrowRight, KeyRound, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { BrandMark } from "@/components/layout/BrandMark";
@@ -9,14 +9,19 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 type AuthMode = "signin" | "signup" | "magic";
 type AuthInitialMode = AuthMode | "reset" | "update-password";
+type AuthScreen = AuthMode | "welcome";
 
 export function AuthPanel({ initialMode = "signin" }: { initialMode?: AuthInitialMode }) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
-  const [mode, setMode] = useState<AuthMode>(initialMode === "reset" || initialMode === "update-password" ? "signin" : initialMode);
+  const [mode, setMode] = useState<AuthScreen>(
+    initialMode === "reset" || initialMode === "update-password" ? "signin" : initialMode === "signup" || initialMode === "magic" ? initialMode : "welcome"
+  );
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(Boolean(supabase));
   const [resetMode, setResetMode] = useState(initialMode === "reset");
   const updatePasswordMode = initialMode === "update-password";
 
@@ -30,6 +35,27 @@ export function AuthPanel({ initialMode = "signin" }: { initialMode?: AuthInitia
     redirectUrl.searchParams.set("next", nextOverride ?? getSafeNextPath());
     return redirectUrl.toString();
   }
+
+  useEffect(() => {
+    if (!supabase) {
+      setCheckingSession(false);
+      return;
+    }
+
+    let active = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      if (data.user) {
+        window.location.replace(getSafeNextPath());
+        return;
+      }
+      setCheckingSession(false);
+    }).catch(() => {
+      if (active) setCheckingSession(false);
+    });
+
+    return () => { active = false; };
+  }, [supabase]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,6 +106,10 @@ export function AuthPanel({ initialMode = "signin" }: { initialMode?: AuthInitia
           email,
           password,
           options: {
+            data: {
+              display_name: fullName.trim(),
+              name: fullName.trim()
+            },
             emailRedirectTo: getEmailRedirectUrl()
           }
         });
@@ -115,13 +145,38 @@ export function AuthPanel({ initialMode = "signin" }: { initialMode?: AuthInitia
         <Card className="w-full max-w-md p-6 md:p-8">
           <div className="mb-8">
             <BrandMark />
-            <h2 className="mt-8 text-3xl font-bold text-slate-950">{updatePasswordMode ? "Definir nova senha" : resetMode ? "Recuperar senha" : "Entrar no ProvaLab"}</h2>
+            <h2 className="mt-8 text-3xl font-bold text-slate-950">{updatePasswordMode ? "Definir nova senha" : resetMode ? "Recuperar senha" : mode === "welcome" ? "Seu espaço de estudos" : mode === "signup" ? "Criar sua conta" : "Entrar no ProvaLab"}</h2>
             <p className="mt-2 text-slate-600">
-              {updatePasswordMode ? "Crie uma nova senha para sua conta." : resetMode ? "Informe seu email para receber o link de recuperação." : "Use email e senha ou receba um link mágico."}
+              {updatePasswordMode
+                ? "Crie uma nova senha para sua conta."
+                : resetMode
+                  ? "Informe seu email para receber o link de recuperação."
+                  : mode === "welcome"
+                    ? "Entre uma vez para manter suas provas, respostas e cadernos protegidos e sincronizados em todos os seus dispositivos."
+                    : mode === "signup"
+                      ? "Sua conta mantém seu histórico salvo e disponível em qualquer dispositivo."
+                      : "Use o email e a senha da sua conta para continuar de onde parou."}
             </p>
           </div>
 
-          {!updatePasswordMode && (
+          {checkingSession ? (
+            <div className="flex min-h-44 flex-col items-center justify-center text-center" role="status" aria-live="polite">
+              <span className="size-9 animate-spin rounded-full border-4 border-primary-100 border-t-primary" aria-hidden="true" />
+              <p className="mt-4 font-semibold text-slate-700">Verificando seu acesso...</p>
+            </div>
+          ) : mode === "welcome" && !updatePasswordMode && !resetMode ? (
+            <div className="space-y-3">
+              <Button className="w-full" icon={<UserPlus size={18} />} onClick={() => setMode("signup")}>
+                Criar conta
+              </Button>
+              <Button className="w-full" variant="secondary" icon={<KeyRound size={18} />} onClick={() => setMode("signin")}>
+                Já tenho uma conta
+              </Button>
+              <p className="px-2 pt-2 text-center text-xs leading-5 text-slate-500">Sua sessão ficará salva neste dispositivo. Em outro dispositivo, basta entrar com a mesma conta.</p>
+            </div>
+          ) : (
+            <>
+          {!updatePasswordMode && !resetMode && (
             <div className="mb-6 grid grid-cols-3 rounded-lg bg-slate-100 p-1 text-sm font-semibold">
               {[
                 ["signin", "Entrar"],
@@ -145,6 +200,19 @@ export function AuthPanel({ initialMode = "signin" }: { initialMode?: AuthInitia
           )}
 
           <form className="space-y-4" onSubmit={handleSubmit}>
+            {!updatePasswordMode && !resetMode && mode === "signup" && (
+              <label className="block">
+                <span className="mb-2 block text-sm font-semibold text-slate-700">Como podemos chamar você?</span>
+                <input
+                  className="min-h-12 w-full rounded-lg border border-border bg-white px-4 outline-none ring-primary/20 transition focus:ring-4"
+                  value={fullName}
+                  onChange={(event) => setFullName(event.target.value)}
+                  required
+                  autoComplete="name"
+                  placeholder="Seu nome"
+                />
+              </label>
+            )}
             {!updatePasswordMode && (
               <label className="block">
                 <span className="mb-2 block text-sm font-semibold text-slate-700">Email</span>
@@ -193,6 +261,13 @@ export function AuthPanel({ initialMode = "signin" }: { initialMode?: AuthInitia
           )}
 
           {message && <p className="mt-5 rounded-lg bg-primary-50 px-4 py-3 text-sm text-primary-900">{message}</p>}
+            {!updatePasswordMode && !resetMode ? (
+              <button type="button" onClick={() => { setMode("welcome"); setMessage(null); }} className="mt-5 flex w-full items-center justify-center gap-2 text-sm font-semibold text-primary">
+                <ArrowRight size={16} className="rotate-180" /> Voltar
+              </button>
+            ) : null}
+            </>
+          )}
         </Card>
       </section>
     </main>

@@ -369,6 +369,22 @@ export async function clearOfflineHistory() {
   await clearOfflineStudyData();
 }
 
+export async function prepareOfflineWorkspaceForUser(userId: string) {
+  const currentOwner = await provalabDb.deviceState.get(LOCAL_OWNER_KEY);
+  const previousOwnerId = currentOwner?.value;
+
+  // Dados já vinculados a outra conta não podem aparecer na nova sessão deste dispositivo.
+  if (previousOwnerId && previousOwnerId !== userId && !previousOwnerId.startsWith("local-")) {
+    await clearOfflineStudyData();
+  }
+
+  await provalabDb.deviceState.put({
+    key: LOCAL_OWNER_KEY,
+    value: userId,
+    updatedAt: new Date().toISOString()
+  });
+}
+
 export async function deleteOfflineExam(examId: string) {
   const exam = await provalabDb.exams.get(examId);
   if (!exam) return;
@@ -660,7 +676,9 @@ export async function loadExamDocumentFiles(examId: string): Promise<ExamDocumen
 }
 
 export async function loadLocalExamSummaries(): Promise<ExamSummary[]> {
-  const exams = await provalabDb.exams.orderBy("updatedAt").reverse().toArray();
+  const currentOwner = await provalabDb.deviceState.get(LOCAL_OWNER_KEY);
+  const exams = (await provalabDb.exams.orderBy("updatedAt").reverse().toArray())
+    .filter((exam) => !currentOwner || exam.userId === currentOwner.value);
 
   return Promise.all(
     exams
@@ -1139,8 +1157,9 @@ export async function createOfflineNotebook(input: {
 }
 
 export async function loadLocalNotebooks() {
+  const currentOwner = await provalabDb.deviceState.get(LOCAL_OWNER_KEY);
   return (await provalabDb.notebooks.orderBy("updatedAt").reverse().toArray())
-    .filter((notebook) => !notebook.deletedAt);
+    .filter((notebook) => !notebook.deletedAt && (!currentOwner || notebook.userId === currentOwner.value));
 }
 
 export async function updateOfflineNotebook(notebookId: string, patch: Partial<Pick<OfflineNotebook, "title" | "description" | "category" | "coverType" | "coverValue" | "icon" | "isFavorite">>) {
@@ -1167,7 +1186,8 @@ export async function deleteOfflineNotebook(notebookId: string) {
 
 export async function loadNotebookBundle(notebookId: string): Promise<NotebookBundle | null> {
   const notebook = await provalabDb.notebooks.get(notebookId);
-  if (!notebook || notebook.deletedAt) return null;
+  const currentOwner = await provalabDb.deviceState.get(LOCAL_OWNER_KEY);
+  if (!notebook || notebook.deletedAt || (currentOwner && notebook.userId !== currentOwner.value)) return null;
 
   const [sections, pages, elements, files] = await Promise.all([
     provalabDb.notebookSections.where("notebookId").equals(notebookId).toArray(),
