@@ -4,6 +4,27 @@ import type { AnswerFormat, AnswerKeyItem } from "@/types/domain";
 import { createConsensus, type ProviderAnalysis } from "@/services/ai/consensus";
 import { getConfiguredAIProviders, type AiPageImage } from "@/services/ai/types";
 
+const PROVIDER_ANALYSIS_TIMEOUT_MS = 28_000;
+
+function withTimeout<T>(operation: Promise<T>, providerName: string, timeoutMs = PROVIDER_ANALYSIS_TIMEOUT_MS): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      reject(new Error(`${providerName} não respondeu dentro do prazo de análise.`));
+    }, timeoutMs);
+
+    operation.then(
+      (value) => {
+        clearTimeout(timeout);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timeout);
+        reject(error);
+      }
+    );
+  });
+}
+
 export async function POST(request: Request) {
   try {
     const providers = getConfiguredAIProviders();
@@ -47,33 +68,35 @@ export async function POST(request: Request) {
 
     const jobs = await Promise.all(providers.map(async ({ name, provider }) => {
       try {
-        const metadata = body.examText
-          ? await provider.identifyExamMetadata({
-              text: body.examText,
-              fileName: body.fileName || "prova.pdf",
-              corpusContext,
-              pageImages: body.pageImages?.filter((image) => image.mimeType === "image/jpeg" && image.data.length <= 1_500_000).slice(0, 2)
-            })
-          : null;
-        const questionCount = body.questionCount || metadata?.questionCount || 50;
-        const answerKeyItems = body.answerKeyText
-          ? await provider.extractAnswerKey({ text: body.answerKeyText, questionCount, corpusContext })
-          : null;
-        const chunks = body.questions?.length
-          ? Array.from({ length: Math.ceil(body.questions.length / 30) }, (_, index) =>
-              body.questions!.slice(index * 30, index * 30 + 30).map((question) => ({
-                number: question.number,
-                text: question.text.slice(0, 3000)
-              }))
-            )
-          : [];
-        const questionClassifications = chunks.length
-          ? (await Promise.all(chunks.map((questions) => provider.classifyQuestionsBatch({
-              questions,
-              curriculumContext: body.classificationContext?.slice(0, 2200)
-            })))).flat()
-          : null;
-        return { provider: name, metadata, answerKeyItems, questionClassifications, error: null };
+        return await withTimeout((async () => {
+          const metadata = body.examText
+            ? await provider.identifyExamMetadata({
+                text: body.examText,
+                fileName: body.fileName || "prova.pdf",
+                corpusContext,
+                pageImages: body.pageImages?.filter((image) => image.mimeType === "image/jpeg" && image.data.length <= 1_500_000).slice(0, 2)
+              })
+            : null;
+          const questionCount = body.questionCount || metadata?.questionCount || 50;
+          const answerKeyItems = body.answerKeyText
+            ? await provider.extractAnswerKey({ text: body.answerKeyText, questionCount, corpusContext })
+            : null;
+          const chunks = body.questions?.length
+            ? Array.from({ length: Math.ceil(body.questions.length / 30) }, (_, index) =>
+                body.questions!.slice(index * 30, index * 30 + 30).map((question) => ({
+                  number: question.number,
+                  text: question.text.slice(0, 3000)
+                }))
+              )
+            : [];
+          const questionClassifications = chunks.length
+            ? (await Promise.all(chunks.map((questions) => provider.classifyQuestionsBatch({
+                questions,
+                curriculumContext: body.classificationContext?.slice(0, 2200)
+              })))).flat()
+            : null;
+          return { provider: name, metadata, answerKeyItems, questionClassifications, error: null };
+        })(), name);
       } catch (error) {
         return {
           provider: name,

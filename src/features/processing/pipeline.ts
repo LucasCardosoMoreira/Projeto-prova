@@ -40,6 +40,24 @@ export interface ProcessedExamPipelineResult {
   stepLogs: string[];
 }
 
+const AI_ANALYSIS_TIMEOUT_MS = 35_000;
+
+async function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit, timeoutMs: number) {
+  const controller = new AbortController();
+  const timeout = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("A classificação por IA demorou mais que o esperado. A prova foi estruturada com os dados confirmados no PDF.");
+    }
+    throw error;
+  } finally {
+    globalThis.clearTimeout(timeout);
+  }
+}
+
 function isCompleteMetadataValue(value: unknown) {
   if (typeof value !== "string") return false;
   const normalized = value.trim().replace(/\s+/g, " ");
@@ -232,12 +250,14 @@ export async function processExamFiles(
     };
   });
 
-  // Se houver provedores configurados, aplica o consenso sem substituir evidência do PDF.
+  // A IA apenas enriquece metadados e conteúdos. A importação não pode depender dela,
+  // pois o gabarito e a estrutura já foram confirmados de forma determinística acima.
   try {
+    onProgress?.("classifying_questions", 94, "Conferindo conteúdos com IA (isso não bloqueia a importação)...");
     const pageImages = !nativeTextReliable
       ? await renderPdfPageImages(examFile).catch(() => [])
       : [];
-    const aiResponse = await fetch("/api/ai/analyze-exam", {
+    const aiResponse = await fetchWithTimeout("/api/ai/analyze-exam", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -255,7 +275,7 @@ export async function processExamFiles(
           text: buildQuestionAnalysisText(question.text)
         }))
       })
-    });
+    }, AI_ANALYSIS_TIMEOUT_MS);
 
     if (aiResponse.ok) {
       const aiData = await aiResponse.json();
@@ -316,8 +336,11 @@ export async function processExamFiles(
         };
       }
     }
-  } catch {
-    // Fallback gracioso para a análise local
+  } catch (error) {
+    const fallbackMessage = error instanceof Error
+      ? error.message
+      : "A classificação por IA não ficou disponível nesta importação.";
+    stepLogs.push(`IA: ${fallbackMessage} A classificação local foi preservada.`);
   }
 
   onProgress?.("completed", 100, "Processamento concluído com sucesso!");
