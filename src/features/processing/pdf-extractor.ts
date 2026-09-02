@@ -100,13 +100,14 @@ function buildPageText(items: PositionedText[], pageWidth: number) {
   const splitX = pageWidth / 2;
   const leftItems = items.filter((item) => item.x < splitX);
   const rightItems = items.filter((item) => item.x >= splitX);
-  const rows = new Map<number, PositionedText[]>();
-  items.forEach((item) => rows.set(item.y, [...(rows.get(item.y) ?? []), item]));
-
-  const mixedRows = [...rows.values()].filter((row) =>
-    row.some((item) => item.x < pageWidth * 0.46) && row.some((item) => item.x > pageWidth * 0.54)
-  ).length;
-  const isTwoColumnPage = mixedRows >= 5 && leftItems.length >= 12 && rightItems.length >= 12;
+  const leftRows = [...new Set(leftItems.map((item) => item.y))];
+  const rightRows = [...new Set(rightItems.map((item) => item.y))];
+  const alignedRows = leftRows.filter((leftY) => rightRows.some((rightY) => Math.abs(leftY - rightY) <= 3)).length;
+  const numericMarkers = items.filter((item) => /^\d{1,3}$/.test(item.text));
+  const hasNumberedBlocksOnBothSides = numericMarkers.some((item) => item.x < splitX) &&
+    numericMarkers.some((item) => item.x >= splitX);
+  const isTwoColumnPage = leftItems.length >= 12 && rightItems.length >= 12 &&
+    (alignedRows >= 4 || hasNumberedBlocksOnBothSides);
 
   if (!isTwoColumnPage) return formatPositionedText(items);
 
