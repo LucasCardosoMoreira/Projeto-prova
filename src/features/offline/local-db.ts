@@ -120,6 +120,13 @@ export interface LatestResultBundle {
   questionAnalyses: OfflineQuestionAnalysis[];
 }
 
+export interface PerformanceDataset {
+  exams: OfflineExam[];
+  results: OfflineExamResult[];
+  questionResults: OfflineQuestionResult[];
+  questionAnalyses: OfflineQuestionAnalysis[];
+}
+
 class ProvaLabDatabase extends Dexie {
   exams!: Table<OfflineExam, string>;
   examFiles!: Table<OfflineExamFile, string>;
@@ -551,6 +558,29 @@ export async function loadLocalExamSummaries(): Promise<ExamSummary[]> {
         };
       })
   );
+}
+
+export async function loadPerformanceDataset(): Promise<PerformanceDataset> {
+  const [exams, results, questionResults, questionAnalyses] = await Promise.all([
+    provalabDb.exams.toArray(),
+    provalabDb.results.toArray(),
+    provalabDb.questionResults.toArray(),
+    provalabDb.questionAnalyses.toArray()
+  ]);
+
+  const activeExams = exams.filter((exam) => !exam.deletedAt);
+  const activeExamIds = new Set(activeExams.map((exam) => exam.id));
+  const activeResults = results
+    .filter((result) => activeExamIds.has(result.examId))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const activeResultIds = new Set(activeResults.map((result) => result.id));
+
+  return {
+    exams: activeExams,
+    results: activeResults,
+    questionResults: questionResults.filter((result) => activeResultIds.has(result.examResultId)),
+    questionAnalyses: questionAnalyses.filter((analysis) => activeExamIds.has(analysis.examId))
+  };
 }
 
 export async function loadLatestResultBundle(examId: string): Promise<LatestResultBundle | null> {
