@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   FileText,
   Loader2,
-  Sparkles,
   TriangleAlert,
   UploadCloud,
   X
@@ -50,6 +49,7 @@ export function NewExamFlow() {
     );
   }, [answerKeyItems]);
   const hasAnswerKeyItems = answerKeyItems.length > 0;
+  const structuralValidation = pipelineResult?.validation ?? null;
 
   function selectFile(slot: FileSlot, file: File | null) {
     setMessage(null);
@@ -144,8 +144,18 @@ export function NewExamFlow() {
       );
   }
 
+  function selectAnswerFormat(format: AnswerFormat) {
+    setAnswerFormat(format);
+    setMetadata((current) => current ? { ...current, answerFormat: format } : current);
+  }
+
   async function finishImport() {
     if (!examFile || !answerKeyFile || !metadata) return;
+
+    if (structuralValidation && !structuralValidation.canProceed) {
+      setMessage("A estrutura da prova ainda não atingiu segurança suficiente para iniciar. Reenvie os PDFs em versão pesquisável.");
+      return;
+    }
 
     if (!hasAnswerKeyItems) {
       setMessage("Não foi possível estruturar o gabarito deste PDF.");
@@ -188,7 +198,7 @@ export function NewExamFlow() {
           </p>
         </div>
         <span className="inline-flex min-h-12 items-center gap-2 rounded-full bg-green-50 px-5 text-sm font-semibold text-success">
-          <CheckCircle2 size={18} /> Leitura Automática de PDF Ativa
+          <CheckCircle2 size={18} /> Validação Estrutural de PDF Ativa
         </span>
       </div>
 
@@ -233,9 +243,9 @@ export function NewExamFlow() {
             <Button
               onClick={handleAnalyze}
               disabled={!canAnalyze}
-              icon={<Sparkles size={19} />}
+              icon={<CheckCircle2 size={19} />}
             >
-              Extrair e Identificar Automaticamente
+              Extrair e validar documentos
             </Button>
           </div>
         </>
@@ -324,6 +334,7 @@ export function NewExamFlow() {
                 type="number"
                 value={String(metadata.questionCount)}
                 onChange={(value) => updateMetadata("questionCount", Number(value))}
+                readOnly={Boolean(structuralValidation)}
               />
               <Field
                 label="Questões discursivas / Redações"
@@ -339,7 +350,7 @@ export function NewExamFlow() {
                     <button
                       key={fmt}
                       type="button"
-                      onClick={() => setAnswerFormat(fmt)}
+                      onClick={() => selectAnswerFormat(fmt)}
                       className={cn(
                         "h-11 rounded-lg border text-sm font-bold transition",
                         answerFormat === fmt
@@ -385,7 +396,21 @@ export function NewExamFlow() {
 
           {/* Resumo lateral */}
           <Card className="p-6">
-            <h2 className="text-xl font-bold">Resumo da Extração</h2>
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="text-xl font-bold">Validação estrutural</h2>
+              {structuralValidation ? (
+                <span className={cn(
+                  "rounded-full px-3 py-1 text-xs font-bold",
+                  structuralValidation.status === "verified"
+                    ? "bg-green-50 text-success"
+                    : structuralValidation.status === "warning"
+                      ? "bg-orange-50 text-orange-700"
+                      : "bg-red-50 text-red-700"
+                )}>
+                  {structuralValidation.status === "verified" ? "Verificada" : structuralValidation.status === "warning" ? "Parcial" : "Bloqueada"}
+                </span>
+              ) : null}
+            </div>
             <div className="mt-6 space-y-4 text-sm text-slate-700">
               <div className="flex items-start gap-3">
                 <CheckCircle2 className="text-success shrink-0 mt-0.5" size={18} />
@@ -400,7 +425,7 @@ export function NewExamFlow() {
                 <div>
                   <p className="font-semibold text-slate-900">Mapeamento de Questões</p>
                   <p className="text-slate-600">
-                    {metadata.questionCount} objetivas
+                    {structuralValidation?.mappedQuestionCount ?? pipelineResult?.questionAnalyses.length ?? 0} de {metadata.questionCount} objetivas
                     {(metadata.discursiveQuestionCount ?? 0) > 0 ? ` + ${metadata.discursiveQuestionCount} discursiva` : ""}
                   </p>
                 </div>
@@ -423,6 +448,20 @@ export function NewExamFlow() {
                   </p>
                 </div>
               </div>
+
+              {structuralValidation ? (
+                <div className="border-t border-border pt-4">
+                  <p className="font-semibold text-slate-900">Contagem confirmada por</p>
+                  <p className="mt-1 text-slate-600">{countSourceLabel(structuralValidation.countSource)}</p>
+                </div>
+              ) : null}
+
+              {structuralValidation?.warnings.map((warning) => (
+                <div className="flex items-start gap-3 text-orange-800" key={warning}>
+                  <TriangleAlert className="mt-0.5 shrink-0" size={17} />
+                  <p>{warning}</p>
+                </div>
+              ))}
             </div>
           </Card>
 
@@ -430,7 +469,11 @@ export function NewExamFlow() {
             <Button variant="ghost" onClick={() => setStep(1)} icon={<ArrowLeft size={18} />}>
               Voltar
             </Button>
-            <Button onClick={() => setStep(3)} icon={<ArrowRight size={19} />}>
+            <Button
+              onClick={() => setStep(3)}
+              disabled={structuralValidation?.status === "blocked"}
+              icon={<ArrowRight size={19} />}
+            >
               Preparar prova sem spoiler
             </Button>
           </div>
@@ -466,10 +509,13 @@ export function NewExamFlow() {
             ) : null}
 
             <div className="mt-6 grid gap-3 sm:grid-cols-3">
-              <Summary label="Questões mapeadas" value={String(metadata.questionCount)} />
+              <Summary
+                label="Questões mapeadas"
+                value={`${structuralValidation?.mappedQuestionCount ?? pipelineResult?.questionAnalyses.length ?? 0}/${metadata.questionCount}`}
+              />
               <Summary label="Gabarito vinculado" value={answerKeyReady ? "Completo" : "Parcial"} />
               <Summary
-                label="Conteúdos pela IA"
+                label="Conteúdos classificados"
                 value={String(pipelineResult?.questionAnalyses.filter((item) => item.discipline).length ?? 0)}
               />
             </div>
@@ -500,7 +546,7 @@ export function NewExamFlow() {
             </Button>
             <Button
               onClick={finishImport}
-              disabled={pending || !hasAnswerKeyItems}
+              disabled={pending || !hasAnswerKeyItems || structuralValidation?.status === "blocked"}
               icon={pending ? <Loader2 className="animate-spin" size={19} /> : <ArrowRight size={19} />}
             >
               {pending ? "Protegendo gabarito..." : "Iniciar Resolução"}
@@ -519,6 +565,13 @@ export function NewExamFlow() {
       )}
     </div>
   );
+}
+
+function countSourceLabel(source: NonNullable<ProcessedExamPipelineResult["validation"]>["countSource"]) {
+  if (source === "exam_and_answer_key") return "prova e gabarito em concordância";
+  if (source === "answer_key") return "sequência do gabarito oficial";
+  if (source === "exam_questions") return "numeração dos enunciados";
+  return "declaração encontrada no caderno";
 }
 
 function UploadSlot({
@@ -594,22 +647,28 @@ function Field({
   value,
   onChange,
   placeholder,
-  type = "text"
+  type = "text",
+  readOnly = false
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   type?: "text" | "number";
+  readOnly?: boolean;
 }) {
   return (
     <label className="block">
       <span className="mb-2 block text-sm font-semibold text-slate-700">{label}</span>
       <input
-        className="min-h-12 w-full rounded-lg border border-border bg-white px-4 outline-none ring-primary/20 transition focus:ring-4 text-sm"
+        className={cn(
+          "min-h-12 w-full rounded-lg border border-border px-4 text-sm outline-none ring-primary/20 transition focus:ring-4",
+          readOnly ? "bg-slate-50 text-slate-700" : "bg-white"
+        )}
         value={value}
         type={type}
         placeholder={placeholder}
+        readOnly={readOnly}
         onChange={(event) => onChange(event.target.value)}
       />
     </label>

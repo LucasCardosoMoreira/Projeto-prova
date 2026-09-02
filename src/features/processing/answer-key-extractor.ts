@@ -4,6 +4,9 @@ import type { ExtractedPdfDocument } from "./pdf-extractor";
 export interface ExtractedAnswerKey {
   items: AnswerKeyItem[];
   detectedTotal: number;
+  highestQuestionNumber: number;
+  resolvedCount: number;
+  sequenceCoverage: number;
   confidence: number;
   versionsDetected: string[];
 }
@@ -14,13 +17,14 @@ export interface ExtractedAnswerKey {
 export function extractAnswerKeyFromPdf(
   answerKeyDoc: ExtractedPdfDocument,
   expectedQuestionCount: number,
-  selectedVersionCode?: string | null
+  selectedVersionCode?: string | null,
+  hardQuestionLimit = 240
 ): ExtractedAnswerKey {
   const text = answerKeyDoc.fullText;
   const scopedText = isolateAnswerKeyVersion(text, selectedVersionCode);
 
   const answers = new Map<number, { answer: AnswerOption | null; status: "valid" | "cancelled" | "changed" }>();
-  const maxQuestionNumber = Math.max(expectedQuestionCount, 240);
+  const maxQuestionNumber = Math.max(1, Math.min(300, hardQuestionLimit));
   const addAnswer = (rawQuestion: string, rawAnswer: string) => {
     const questionNumber = Number(rawQuestion);
     const parsed = parseAnswer(rawAnswer);
@@ -69,8 +73,13 @@ export function extractAnswerKeyFromPdf(
     if (questionMatch && answerMatch) addAnswer(questionMatch[1], answerMatch[1]);
   }
 
-  // 4. Montar a lista completa de questões de 1 até expectedQuestionCount
-  const totalCount = Math.max(expectedQuestionCount, answers.size, 1);
+  // 4. Montar a lista completa até o maior número realmente encontrado.
+  // answers.size não representa a última questão quando existem lacunas.
+  const highestQuestionNumber = answers.size ? Math.max(...answers.keys()) : 0;
+  const totalCount = Math.min(
+    maxQuestionNumber,
+    Math.max(expectedQuestionCount, highestQuestionNumber, 1)
+  );
   const now = new Date().toISOString();
 
   const items: AnswerKeyItem[] = Array.from({ length: totalCount }, (_, index) => {
@@ -98,12 +107,18 @@ export function extractAnswerKeyFromPdf(
     };
   });
 
-  const filledCount = items.filter((i) => i.status !== "unknown").length;
-  const confidence = totalCount > 0 ? Math.min(1, Math.round((filledCount / totalCount) * 100) / 100) : 0;
+  const resolvedCount = items.filter((i) => i.status !== "unknown").length;
+  const sequenceCoverage = highestQuestionNumber > 0
+    ? answers.size / highestQuestionNumber
+    : 0;
+  const confidence = totalCount > 0 ? Math.min(1, Math.round((resolvedCount / totalCount) * 100) / 100) : 0;
 
   return {
     items,
     detectedTotal: totalCount,
+    highestQuestionNumber,
+    resolvedCount,
+    sequenceCoverage: Math.round(sequenceCoverage * 100) / 100,
     confidence,
     versionsDetected: detectVersionLabels(text)
   };

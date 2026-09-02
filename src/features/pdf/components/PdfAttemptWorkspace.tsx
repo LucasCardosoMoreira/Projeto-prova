@@ -13,6 +13,7 @@ import {
   loadAttemptBundle,
   saveAnswer,
   saveDetectedExamStructure,
+  saveReprocessedQuestionTexts,
   savePageAnnotations,
   seedStandalonePdfAttempt,
   updateAttemptProgress,
@@ -23,6 +24,7 @@ import type { AnnotationStroke, AnnotationTool, AnswerOption } from "@/types/dom
 import { flushSyncQueue, synchronizeCloudState } from "@/features/offline/sync-queue";
 import { extractPdfText } from "@/features/processing/pdf-extractor";
 import { detectExamFromPdf } from "@/features/processing/exam-detector";
+import { extractQuestionsFromPdf } from "@/features/processing/question-extractor";
 
 export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; attemptId: string }) {
   const router = useRouter();
@@ -62,19 +64,34 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
           .filter((item) => item.status !== "unknown")
           .map((item) => item.questionNumber);
         const lastKnownAnswer = knownAnswerNumbers.length ? Math.max(...knownAnswerNumbers) : 0;
+        const answerSequenceCoverage = lastKnownAnswer > 0
+          ? new Set(knownAnswerNumbers).size / lastKnownAnswer
+          : 0;
         const hasSuspiciousTrailingQuestions = lastKnownAnswer >= 10 && loaded.exam.questionCount - lastKnownAnswer >= 5;
+        const hasReliableAnswerKeyMismatch = lastKnownAnswer >= 10 &&
+          answerSequenceCoverage >= 0.7 &&
+          loaded.exam.questionCount !== lastKnownAnswer;
 
-        if (hasSuspiciousTrailingQuestions) {
+        if (hasSuspiciousTrailingQuestions || hasReliableAnswerKeyMismatch) {
           try {
             const file = new File([loaded.examFile.blob], loaded.examFile.originalName, { type: loaded.examFile.mimeType });
             const extractedDocument = await extractPdfText(file);
             const structure = detectExamFromPdf(extractedDocument, loaded.examFile.originalName);
-            if (structure.confidence.questions >= 0.85) {
+            const reconciledQuestionCount = Math.max(
+              answerSequenceCoverage >= 0.7 ? lastKnownAnswer : 0,
+              structure.confidence.questions >= 0.85 ? structure.metadata.questionCount : 0
+            );
+            if (reconciledQuestionCount > 0) {
               await saveDetectedExamStructure(
                 examId,
-                structure.metadata.questionCount,
+                reconciledQuestionCount,
                 structure.detectedDiscursiveCount
               );
+              const extractedQuestions = extractQuestionsFromPdf(extractedDocument, reconciledQuestionCount);
+              if (extractedQuestions.length / reconciledQuestionCount >= 0.7) {
+                await saveReprocessedQuestionTexts(examId, extractedQuestions);
+              }
+              await flushSyncQueue().catch(() => undefined);
               loaded = await loadAttemptBundle(examId, attemptId);
             }
           } catch {

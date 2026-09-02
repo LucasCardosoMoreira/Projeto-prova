@@ -5,6 +5,11 @@ import { detectExamFromPdf, type DetectionResult } from "./exam-detector";
 import { extractAnswerKeyFromPdf, type ExtractedAnswerKey } from "./answer-key-extractor";
 import { extractQuestionsFromPdf } from "./question-extractor";
 import { buildQuestionAnalysisText, inferQuestionClassification } from "./question-content";
+import {
+  reconcileObjectiveQuestionCount,
+  validateDeterministicImport,
+  type DeterministicImportValidation
+} from "./deterministic-import";
 
 export interface ProcessingProgress {
   step: ProcessingStep;
@@ -29,23 +34,8 @@ export interface ProcessedExamPipelineResult {
   detection: DetectionResult;
   extractedKey: ExtractedAnswerKey;
   questionAnalyses: QuestionAnalysis[];
+  validation: DeterministicImportValidation;
   stepLogs: string[];
-}
-
-function mergeAiAnswerKeyWithPdfFallback(
-  extractedItems: AnswerKeyItem[],
-  aiItems: AnswerKeyItem[] | null | undefined
-): AnswerKeyItem[] {
-  if (!aiItems?.length) return extractedItems;
-
-  const aiByQuestion = new Map(aiItems.map((item) => [item.questionNumber, item]));
-  return extractedItems.map((localItem) => {
-    const aiItem = aiByQuestion.get(localItem.questionNumber);
-    if (!aiItem || aiItem.status === "unknown") return localItem;
-    if (localItem.status === "unknown") return { ...localItem, ...aiItem, id: localItem.id, answerKeyId: localItem.answerKeyId };
-    if (localItem.status === aiItem.status && localItem.correctAnswer === aiItem.correctAnswer) return localItem;
-    return { ...localItem, ...aiItem, id: localItem.id, answerKeyId: localItem.answerKeyId };
-  });
 }
 
 function isCompleteMetadataValue(value: unknown) {
@@ -58,19 +48,23 @@ function isCompleteMetadataValue(value: unknown) {
 function mergeMetadataSafely(
   local: ExamMetadataDraft,
   aiMetadata: Partial<ExamMetadataDraft> | null | undefined,
-  isNativeTextReliable: boolean,
-  localQuestionCountConfidence: number
+  isNativeTextReliable: boolean
 ): ExamMetadataDraft {
   if (!aiMetadata) return local;
-  const questionCount = localQuestionCountConfidence >= 0.85
-    ? local.questionCount
-    : aiMetadata.questionCount || local.questionCount;
-  const discursiveQuestionCount = Math.max(
-    local.discursiveQuestionCount ?? 0,
-    aiMetadata.discursiveQuestionCount ?? 0
-  );
+  const questionCount = local.questionCount;
+  const discursiveQuestionCount = local.discursiveQuestionCount ?? 0;
   if (isNativeTextReliable) {
-    return { ...local, ...aiMetadata, questionCount, discursiveQuestionCount };
+    return {
+      ...local,
+      ...aiMetadata,
+      questionCount,
+      discursiveQuestionCount,
+      answerFormat: local.answerFormat,
+      versionName: local.versionName,
+      versionCode: local.versionCode,
+      versionConfidence: local.versionConfidence,
+      answerKeyConfidence: local.answerKeyConfidence
+    };
   }
 
   return {
@@ -125,7 +119,7 @@ export async function processExamFiles(
 
   const nativeTextReliable = examDoc.textQuality?.reliable ?? true;
   if (!nativeTextReliable) {
-    stepLogs.push("Aviso: a fonte do PDF nao possui texto confiavel; a IA vai conferir a imagem do cabecalho");
+    stepLogs.push("Aviso: a fonte do PDF não possui texto confiável; a importação exigirá OCR antes de prosseguir");
   }
 
   // Etapa 2 & 3: Detecção de Metadados (Banca, Órgão, Cargo, Ano, Questões)
@@ -142,9 +136,53 @@ export async function processExamFiles(
     stepLogs.push(`Cargo identificado: ${detection.detectedPosition}`);
   }
 
-  // Etapa 4: Mapeamento de Questões
-  onProgress?.("detecting_questions", 68, `Mapeando questões (${detection.metadata.questionCount} encontradas)...`);
-  stepLogs.push(`${detection.metadata.questionCount} questões detectadas no documento`);
+  // Etapa 4: reconciliação determinística entre prova e gabarito.
+  // A IA não participa da contagem nem pode alterar respostas oficiais.
+  onProgress?.("detecting_questions", 68, "Conferindo numeração da prova e do gabarito...");
+  const preliminaryKey = extractAnswerKeyFromPdf(
+    answerKeyDoc,
+    detection.metadata.questionCount,
+    detection.metadata.versionCode
+  );
+  const preliminaryQuestionLimit = Math.max(
+    detection.metadata.questionCount,
+    preliminaryKey.highestQuestionNumber,
+    preliminaryKey.detectedTotal,
+    1
+  );
+  const preliminaryQuestions = extractQuestionsFromPdf(examDoc, preliminaryQuestionLimit);
+  const reconciled = reconcileObjectiveQuestionCount({
+    detection,
+    extractedKey: preliminaryKey,
+    extractedQuestions: preliminaryQuestions
+  });
+  detection.metadata = {
+    ...detection.metadata,
+    questionCount: reconciled.questionCount
+  };
+  detection.detectedQuestionsCount = reconciled.questionCount;
+  detection.confidence.questions = reconciled.confidence;
+
+  const extractedKey = extractAnswerKeyFromPdf(
+    answerKeyDoc,
+    reconciled.questionCount,
+    detection.metadata.versionCode,
+    reconciled.questionCount
+  );
+  const extractedQuestions = extractQuestionsFromPdf(examDoc, reconciled.questionCount);
+  const validation = validateDeterministicImport({
+    questionCount: reconciled.questionCount,
+    countSource: reconciled.countSource,
+    extractedKey,
+    extractedQuestions,
+    nativeTextReliable
+  });
+  detection.metadata.answerKeyConfidence = validation.answerKeyCoverage;
+
+  stepLogs.push(`${reconciled.questionCount} questões objetivas confirmadas por evidências do PDF`);
+  stepLogs.push(`${validation.mappedQuestionCount}/${reconciled.questionCount} enunciados separados`);
+  stepLogs.push(`${validation.resolvedAnswerCount}/${reconciled.questionCount} respostas oficiais vinculadas`);
+  validation.warnings.forEach((warning) => stepLogs.push(`Atenção: ${warning}`));
   if (detection.detectedDiscursiveCount > 0) {
     stepLogs.push(`${detection.detectedDiscursiveCount} questão discursiva detectada separadamente`);
   }
@@ -155,16 +193,8 @@ export async function processExamFiles(
 
   // Etapa 6: Extração e Estruturação do Gabarito Oficial
   onProgress?.("extracting_answer_key", 92, "Estruturando respostas do gabarito oficial...");
-  const extractedKey = extractAnswerKeyFromPdf(
-    answerKeyDoc,
-    detection.metadata.questionCount,
-    detection.metadata.versionCode
-  );
-
   const filledCount = extractedKey.items.filter((i) => i.status !== "unknown").length;
   stepLogs.push(`Gabarito: ${filledCount}/${extractedKey.items.length} respostas estruturadas automaticamente`);
-  const extractedQuestions = extractQuestionsFromPdf(examDoc, detection.metadata.questionCount);
-  stepLogs.push(`${extractedQuestions.length}/${detection.metadata.questionCount} enunciados mapeados para o relatório`);
 
   const now = new Date().toISOString();
   let questionAnalyses: QuestionAnalysis[] = extractedQuestions.map((question) => {
@@ -199,7 +229,6 @@ export async function processExamFiles(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         examText: examDoc.fullText.slice(0, 15000),
-        answerKeyText: answerKeyDoc.fullText.slice(0, 60000),
         fileName: examFile.name,
         questionCount: detection.metadata.questionCount,
         boardHint: detection.detectedBoard,
@@ -261,13 +290,13 @@ export async function processExamFiles(
           metadata: mergeMetadataSafely(
             detection.metadata,
             aiData.metadata,
-            nativeTextReliable,
-            detection.confidence.questions
+            nativeTextReliable
           ),
-          answerKeyItems: mergeAiAnswerKeyWithPdfFallback(extractedKey.items, aiData.answerKeyItems),
+          answerKeyItems: extractedKey.items,
           detection,
           extractedKey,
           questionAnalyses,
+          validation,
           stepLogs
         };
       }
@@ -287,6 +316,7 @@ export async function processExamFiles(
     detection,
     extractedKey,
     questionAnalyses,
+    validation,
     stepLogs
   };
 }
