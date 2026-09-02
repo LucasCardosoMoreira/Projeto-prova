@@ -296,10 +296,10 @@ export function NotebookCanvas({
   }
 
   return (
-    <div ref={viewportRef} className={embedded ? "relative mx-auto w-full max-w-[980px]" : `relative flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain ${isInfinite ? "bg-slate-200" : "bg-slate-200/90 p-6 md:p-10"}`} onWheel={handleWheel}>
+    <div ref={viewportRef} className={embedded ? "relative mx-auto w-full max-w-[980px]" : `notebook-workspace relative flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain ${isInfinite ? "p-3 md:p-6" : "p-6 md:p-10"}`} onWheel={handleWheel}>
       <div
         ref={hostRef}
-        className={`relative shrink-0 overflow-hidden shadow-[0_18px_46px_rgba(15,23,42,0.2)] ring-1 ring-slate-300 ${isInfinite ? "notebook-infinite-surface h-full w-full bg-white" : "w-full max-w-[980px] bg-white"}`}
+        className={`notebook-page-sheet relative shrink-0 overflow-hidden ${isInfinite ? "notebook-infinite-surface h-full w-full bg-white" : "w-full max-w-[980px] bg-white"}`}
         style={isInfinite ? { touchAction: "none", backgroundColor: "#fff" } : { touchAction: embedded && tool === "hand" ? "pan-y" : "none", aspectRatio: `${physicalAspect}`, ...pageBackgroundStyle(page.backgroundType), zoom: camera.zoom }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
