@@ -23,7 +23,7 @@ import {
 import { synchronizeCloudState } from "@/features/offline/sync-queue";
 import { extractPdfText } from "@/features/processing/pdf-extractor";
 import { NOTEBOOK_BACKGROUNDS, NOTEBOOK_PAGE_PRESETS, getPagePreset, getYouTubeVideoId } from "@/features/notebooks/notebook-utils";
-import { NotebookCanvas, type NotebookTool } from "@/features/notebooks/components/NotebookCanvas";
+import { NotebookCanvas, type NotebookShape, type NotebookTool } from "@/features/notebooks/components/NotebookCanvas";
 
 type HistoryItem = { kind: "create" | "delete"; element: OfflineNotebookElement };
 
@@ -41,6 +41,7 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
   const [bundle, setBundle] = useState<NotebookBundle | null>(null);
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [tool, setTool] = useState<NotebookTool>("hand");
+  const [shape, setShape] = useState<NotebookShape>("rectangle");
   const [color, setColor] = useState("#4f46e5");
   const [strokeWidth, setStrokeWidth] = useState(4);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
@@ -198,7 +199,7 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
   if (!bundle) return <div className="grid min-h-[60vh] place-items-center"><p className="text-slate-600">Carregando caderno...</p></div>;
 
   return (
-    <div className={focusMode ? "fixed inset-0 z-50 bg-slate-100" : "-mx-4 -my-6 md:-mx-8 md:-my-8"}>
+    <div className={focusMode ? "fixed inset-0 z-50 bg-slate-100" : "min-h-[calc(100dvh-4rem)]"}>
       <div className="flex h-[calc(100dvh-4rem)] min-h-[620px] flex-col bg-slate-100 md:h-[100dvh]">
         <header className="flex min-h-16 items-center gap-3 border-b border-border bg-white px-3 md:min-h-20 md:px-6">
           <Link href="/notebooks" className="flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-700 hover:bg-primary-50" aria-label="Voltar aos cadernos"><ArrowLeft size={22} /></Link>
@@ -213,6 +214,7 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
           <section className="relative flex min-w-0 flex-1 flex-col">
             <div className="flex min-h-14 items-center gap-1 overflow-x-auto border-b border-border bg-white px-2 py-1.5 md:justify-center">
               {tools.map((item) => { const Icon = item.icon; return <button key={item.id} type="button" onClick={() => setTool(item.id)} title={item.label} aria-label={item.label} className={`flex size-11 shrink-0 items-center justify-center rounded-lg transition ${tool === item.id ? "bg-primary text-white" : "text-slate-700 hover:bg-primary-50"}`}><Icon size={20} /></button>; })}
+              {tool === "shape" ? <select aria-label="Tipo de forma" className="h-10 shrink-0 rounded-lg border border-border bg-white px-2 text-xs font-bold text-slate-700" value={shape} onChange={(event) => setShape(event.target.value as NotebookShape)}><option value="rectangle">Retângulo</option><option value="circle">Círculo</option><option value="triangle">Triângulo</option><option value="line">Linha</option></select> : null}
               <span className="mx-1 h-7 w-px shrink-0 bg-border" />
               <input type="color" value={color} onChange={(event) => setColor(event.target.value)} aria-label="Cor da anotação" className="size-10 shrink-0 cursor-pointer rounded-lg border border-border p-1" />
               <label className="hidden shrink-0 items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-600 sm:flex"><span>{strokeWidth}px</span><input className="w-16 accent-primary" type="range" min={2} max={18} value={strokeWidth} onChange={(event) => setStrokeWidth(Number(event.target.value))} /></label>
@@ -222,7 +224,7 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
               <input ref={imageInputRef} className="hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={handleImage} />
               <input ref={pdfInputRef} className="hidden" type="file" accept="application/pdf" onChange={handlePdf} />
             </div>
-            {activePage ? <NotebookCanvas page={activePage} elements={pageElements} files={bundle.files} tool={tool} color={color} width={strokeWidth} selectedElementId={selectedElementId} onCreateElement={createElement} onUpdateElement={updateElement} onDeleteElement={removeElement} onSelectElement={setSelectedElementId} onViewportChange={(viewport) => updateOfflineNotebookPage(activePage.id, { viewportX: viewport.x, viewportY: viewport.y, viewportZoom: viewport.zoom }).then(refresh)} /> : <div className="grid flex-1 place-items-center"><div className="text-center"><LibraryBig className="mx-auto text-primary" size={36} /><h2 className="mt-3 text-xl font-bold">Crie a primeira página</h2><button className="mt-4 rounded-lg bg-primary px-4 py-3 font-semibold text-white" onClick={() => setNewPageOpen(true)}>Nova página</button></div></div>}
+            {activePage ? <NotebookCanvas page={activePage} elements={pageElements} files={bundle.files} tool={tool} shape={shape} color={color} width={strokeWidth} selectedElementId={selectedElementId} onCreateElement={createElement} onUpdateElement={updateElement} onDeleteElement={removeElement} onSelectElement={setSelectedElementId} onViewportChange={(viewport) => updateOfflineNotebookPage(activePage.id, { viewportX: viewport.x, viewportY: viewport.y, viewportZoom: viewport.zoom }).then(refresh)} /> : <div className="grid flex-1 place-items-center"><div className="text-center"><LibraryBig className="mx-auto text-primary" size={36} /><h2 className="mt-3 text-xl font-bold">Crie a primeira página</h2><button className="mt-4 rounded-lg bg-primary px-4 py-3 font-semibold text-white" onClick={() => setNewPageOpen(true)}>Nova página</button></div></div>}
           </section>
 
           {!focusMode ? <aside className="hidden w-60 shrink-0 border-l border-border bg-white xl:block"><div className="border-b border-border p-4"><p className="text-sm font-bold">Página atual</p><p className="mt-1 text-xs text-slate-500">{activePage ? `${activePage.pageType === "infinite" ? "Canvas infinito" : activePage.pageType.toUpperCase()} · ${activePage.backgroundType}` : ""}</p></div><div className="space-y-3 p-4"><button className="w-full rounded-lg border border-border px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => setNewPageOpen(true)}><Plus className="mr-2 inline" size={16} />Nova página</button>{activePage ? <><button className="w-full rounded-lg border border-border px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={async () => { const copy = await duplicateOfflineNotebookPage(activePage.id); await refresh(); if (copy) setActivePageId(copy.id); }}><Copy className="mr-2 inline" size={16} />Duplicar</button><div className="grid grid-cols-2 gap-2"><button className="rounded-lg border border-border py-2 text-slate-700 hover:bg-slate-50" onClick={() => movePage(activePage, -1)} title="Mover página para cima"><ChevronUp className="mx-auto" size={18} /></button><button className="rounded-lg border border-border py-2 text-slate-700 hover:bg-slate-50" onClick={() => movePage(activePage, 1)} title="Mover página para baixo"><ChevronDown className="mx-auto" size={18} /></button></div><button className="w-full rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-danger hover:bg-red-50" onClick={async () => { if (window.confirm("Excluir esta página?")) { await deleteOfflineNotebookPage(activePage.id); await refresh(); } }}><Trash2 className="mr-2 inline" size={16} />Excluir página</button></> : null}</div></aside> : null}

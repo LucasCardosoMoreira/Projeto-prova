@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import {
@@ -41,6 +41,9 @@ export function PdfReviewWorkspace({ examId }: { examId: string }) {
   const [selectedQuestion, setSelectedQuestion] = useState<number | null>(null);
   const [filter, setFilter] = useState<"all" | "incorrect" | "correct" | "blank" | "cancelled">("all");
   const [strokesByPage, setStrokesByPage] = useState<Record<number, AnnotationStroke[]>>({});
+  const touchPointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const touchPanRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
+  const pinchRef = useRef<{ distance: number; zoom: number } | null>(null);
 
   useEffect(() => {
     let revokedUrl: string | null = null;
@@ -115,6 +118,47 @@ export function PdfReviewWorkspace({ examId }: { examId: string }) {
   const correctCount = useMemo(() => questionResults.filter((q) => q.result === "correct").length, [questionResults]);
   const blankCount = useMemo(() => questionResults.filter((q) => q.result === "blank").length, [questionResults]);
   const cancelledCount = useMemo(() => questionResults.filter((q) => q.result === "cancelled").length, [questionResults]);
+
+  function handlePdfPointerDown(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType !== "touch") return;
+    touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touchPointersRef.current.size === 2) {
+      const [first, second] = [...touchPointersRef.current.values()];
+      pinchRef.current = { distance: Math.hypot(first.x - second.x, first.y - second.y), zoom };
+      touchPanRef.current = null;
+      return;
+    }
+    touchPanRef.current = { x: event.clientX, y: event.clientY, scrollLeft: event.currentTarget.scrollLeft, scrollTop: event.currentTarget.scrollTop };
+  }
+
+  function handlePdfPointerMove(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType !== "touch" || !touchPointersRef.current.has(event.pointerId)) return;
+    touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touchPointersRef.current.size === 2 && pinchRef.current) {
+      event.preventDefault();
+      const [first, second] = [...touchPointersRef.current.values()];
+      const distance = Math.hypot(first.x - second.x, first.y - second.y);
+      setZoom(Math.max(0.45, Math.min(2.6, pinchRef.current.zoom * (distance / Math.max(pinchRef.current.distance, 1)))));
+      return;
+    }
+    if (touchPanRef.current) {
+      event.currentTarget.scrollLeft = touchPanRef.current.scrollLeft - (event.clientX - touchPanRef.current.x);
+      event.currentTarget.scrollTop = touchPanRef.current.scrollTop - (event.clientY - touchPanRef.current.y);
+    }
+  }
+
+  function handlePdfPointerUp(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType !== "touch") return;
+    touchPointersRef.current.delete(event.pointerId);
+    if (touchPointersRef.current.size < 2) pinchRef.current = null;
+    if (!touchPointersRef.current.size) touchPanRef.current = null;
+  }
+
+  function handlePdfWheel(event: ReactWheelEvent<HTMLElement>) {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    setZoom((current) => Math.max(0.45, Math.min(2.6, current * (event.deltaY > 0 ? 0.9 : 1.1))));
+  }
 
   if (loading) {
     return (
@@ -203,7 +247,7 @@ export function PdfReviewWorkspace({ examId }: { examId: string }) {
 
       <div className="flex h-[calc(100vh-56px)] overflow-hidden">
         {/* Visualizador de PDF com os rabiscos preservados em modo leitura */}
-        <section className="relative flex-1 overflow-auto px-4 pb-32 pt-6 md:px-8">
+          <section className="relative flex-1 overflow-auto px-4 pb-32 pt-6 md:px-8" style={{ touchAction: "none" }} onPointerDown={handlePdfPointerDown} onPointerMove={handlePdfPointerMove} onPointerUp={handlePdfPointerUp} onPointerCancel={handlePdfPointerUp} onWheel={handlePdfWheel}>
           <div className="mx-auto flex w-max min-w-full flex-col items-center gap-7">
             {pdf ? (
               pageNumbers.map((pageNumber) => (

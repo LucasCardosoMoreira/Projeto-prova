@@ -225,8 +225,8 @@ export function PdfPageCanvas({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         style={{
-          // O gesto de um dedo move somente a area do PDF, inclusive com uma ferramenta ativa.
-          touchAction: "pan-x pan-y",
+          // A area pai interpreta um dedo como navegação e dois dedos como zoom.
+          touchAction: "none",
           cursor: tool === "selection" ? "default" : tool === "eraser" ? "cell" : "crosshair"
         }}
       />

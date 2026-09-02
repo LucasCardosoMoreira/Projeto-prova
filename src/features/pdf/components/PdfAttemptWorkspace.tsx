@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import { ArrowLeft, CheckCircle2, ClipboardList, FileUp, Maximize2, Minimize2, Pause, Save, Timer, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
@@ -46,6 +46,10 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
   const [strokesByPage, setStrokesByPage] = useState<Record<number, AnnotationStroke[]>>({});
   const saveTimers = useRef<Record<number, number>>({});
   const progressRef = useRef({ currentPage: 1, currentQuestion: 1, elapsedSeconds: 0 });
+  const pdfViewportRef = useRef<HTMLElement | null>(null);
+  const touchPointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const touchPanRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
+  const pinchRef = useRef<{ distance: number; zoom: number } | null>(null);
 
   useEffect(() => {
     const viewportWidth = window.innerWidth;
@@ -312,6 +316,47 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
     router.replace(`/exams/${created.exam.id}/attempt/${created.attempt.id}`);
   }
 
+  function handlePdfPointerDown(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType !== "touch") return;
+    touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touchPointersRef.current.size === 2) {
+      const [first, second] = [...touchPointersRef.current.values()];
+      pinchRef.current = { distance: Math.hypot(first.x - second.x, first.y - second.y), zoom };
+      touchPanRef.current = null;
+      return;
+    }
+    touchPanRef.current = { x: event.clientX, y: event.clientY, scrollLeft: event.currentTarget.scrollLeft, scrollTop: event.currentTarget.scrollTop };
+  }
+
+  function handlePdfPointerMove(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType !== "touch" || !touchPointersRef.current.has(event.pointerId)) return;
+    touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (touchPointersRef.current.size === 2 && pinchRef.current) {
+      event.preventDefault();
+      const [first, second] = [...touchPointersRef.current.values()];
+      const distance = Math.hypot(first.x - second.x, first.y - second.y);
+      setZoom(Math.max(0.45, Math.min(2.6, pinchRef.current.zoom * (distance / Math.max(pinchRef.current.distance, 1)))));
+      return;
+    }
+    if (touchPanRef.current) {
+      event.currentTarget.scrollLeft = touchPanRef.current.scrollLeft - (event.clientX - touchPanRef.current.x);
+      event.currentTarget.scrollTop = touchPanRef.current.scrollTop - (event.clientY - touchPanRef.current.y);
+    }
+  }
+
+  function handlePdfPointerUp(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType !== "touch") return;
+    touchPointersRef.current.delete(event.pointerId);
+    if (touchPointersRef.current.size < 2) pinchRef.current = null;
+    if (!touchPointersRef.current.size) touchPanRef.current = null;
+  }
+
+  function handlePdfWheel(event: ReactWheelEvent<HTMLElement>) {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    setZoom((current) => Math.max(0.45, Math.min(2.6, current * (event.deltaY > 0 ? 0.9 : 1.1))));
+  }
+
   if (loading) {
     return <WorkspaceLoading />;
   }
@@ -358,7 +403,7 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
       </header>
 
       <div className="flex h-[calc(100dvh-64px)] overflow-hidden md:h-[calc(100dvh-56px)]">
-        <section className="relative flex-1 overflow-auto overscroll-contain px-2 pb-40 pt-3 sm:px-4 sm:pt-5 md:px-8 md:pb-32 md:pt-6" style={{ touchAction: "pan-x pan-y" }}>
+        <section ref={pdfViewportRef} className="relative flex-1 overflow-auto overscroll-contain px-2 pb-40 pt-3 sm:px-4 sm:pt-5 md:px-8 md:pb-32 md:pt-6" style={{ touchAction: "none" }} onPointerDown={handlePdfPointerDown} onPointerMove={handlePdfPointerMove} onPointerUp={handlePdfPointerUp} onPointerCancel={handlePdfPointerUp} onWheel={handlePdfWheel}>
           <div className="flex w-max min-w-full flex-col items-center gap-5 md:gap-7">
             {pdf ? (
               pageNumbers.map((pageNumber) => (
