@@ -89,6 +89,8 @@ npm run dev
 - `/exams/[examId]/result`: relatório de resultado.
 - `/performance`: desempenho.
 - `/performance/disciplines/[id]`: detalhe de disciplina.
+- `/notebooks`: biblioteca de cadernos digitais.
+- `/notebooks/[notebookId]`: editor offline-first com páginas, canvas infinito e anotações.
 - `/boards`, `/questions`, `/error-notebook`, `/settings`: áreas preparadas para evolução.
 - `/login`, `/register`, `/reset-password`: autenticação.
 
@@ -108,6 +110,7 @@ A migration inicial em `supabase/migrations/20260831000000_initial_schema.sql` c
 - `docs/STITCH_AUDIT.md`: leitura das referências visuais.
 - `docs/ARCHITECTURE.md`: arquitetura do produto.
 - `docs/ROADMAP.md`: fases MVP, V1 e V2.
+- `docs/NOTEBOOKS.md`: arquitetura do módulo de Cadernos, páginas, canvas, PDF e sincronização.
 
 ---
 

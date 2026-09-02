@@ -15,6 +15,11 @@ import type {
   ExamFileType,
   ExamMetadataDraft,
   ExamResult,
+  Notebook,
+  NotebookElement,
+  NotebookFile,
+  NotebookPage,
+  NotebookSection,
   QuestionAnalysis,
   QuestionResult,
   UserAnswer
@@ -76,9 +81,30 @@ export interface OfflineQuestionAnalysis extends QuestionAnalysis {
   syncStatus: SyncStatus;
 }
 
+export interface OfflineNotebook extends Notebook {
+  syncStatus: SyncStatus;
+}
+
+export interface OfflineNotebookSection extends NotebookSection {
+  syncStatus: SyncStatus;
+}
+
+export interface OfflineNotebookPage extends NotebookPage {
+  syncStatus: SyncStatus;
+}
+
+export interface OfflineNotebookElement extends NotebookElement {
+  syncStatus: SyncStatus;
+}
+
+export interface OfflineNotebookFile extends NotebookFile {
+  blob: Blob;
+  syncStatus: SyncStatus;
+}
+
 export interface SyncQueueItem {
   id: string;
-  entity: "exam" | "exam_file" | "exam_version" | "answer_key" | "answer_key_item" | "exam_question" | "attempt" | "answer" | "annotation" | "result" | "error_notebook_item";
+  entity: "exam" | "exam_file" | "exam_version" | "answer_key" | "answer_key_item" | "exam_question" | "attempt" | "answer" | "annotation" | "result" | "error_notebook_item" | "notebook" | "notebook_section" | "notebook_page" | "notebook_element" | "notebook_file";
   entityId: string;
   operation: "upsert" | "delete";
   payload: unknown;
@@ -134,6 +160,14 @@ export interface PerformanceDataset {
   questionAnalyses: OfflineQuestionAnalysis[];
 }
 
+export interface NotebookBundle {
+  notebook: OfflineNotebook;
+  sections: OfflineNotebookSection[];
+  pages: OfflineNotebookPage[];
+  elements: OfflineNotebookElement[];
+  files: OfflineNotebookFile[];
+}
+
 class ProvaLabDatabase extends Dexie {
   exams!: Table<OfflineExam, string>;
   examFiles!: Table<OfflineExamFile, string>;
@@ -157,6 +191,11 @@ class ProvaLabDatabase extends Dexie {
   questionResults!: Table<OfflineQuestionResult, string>;
   errorNotebookItems!: Table<OfflineErrorNotebookItem, string>;
   questionAnalyses!: Table<OfflineQuestionAnalysis, string>;
+  notebooks!: Table<OfflineNotebook, string>;
+  notebookSections!: Table<OfflineNotebookSection, string>;
+  notebookPages!: Table<OfflineNotebookPage, string>;
+  notebookElements!: Table<OfflineNotebookElement, string>;
+  notebookFiles!: Table<OfflineNotebookFile, string>;
   syncQueue!: Table<SyncQueueItem, string>;
   deviceState!: Table<DeviceState, string>;
 
@@ -238,6 +277,28 @@ class ProvaLabDatabase extends Dexie {
       questionResults: "id,examResultId,attemptId,examId,questionNumber,result,syncStatus",
       errorNotebookItems: "id,userId,examId,attemptId,questionNumber,status,createdAt,syncStatus",
       questionAnalyses: "id,examId,questionNumber,discipline,topic,createdAt,syncStatus",
+      syncQueue: "id,entity,entityId,status,createdAt,updatedAt",
+      deviceState: "key"
+    });
+
+    this.version(6).stores({
+      exams: "id,userId,status,createdAt,updatedAt,deletedAt,syncStatus",
+      examFiles: "id,examId,userId,fileType,createdAt,syncStatus",
+      examVersions: "id,examId,isSelected,syncStatus",
+      answerKeys: "id,examId,status,syncStatus",
+      answerKeyItems: "id,examId,answerKeyId,questionNumber,status,syncStatus",
+      attempts: "id,examId,userId,status,updatedAt,syncStatus",
+      answers: "id,attemptId,examId,questionNumber,flagged,updatedAt,syncStatus",
+      annotations: "id,attemptId,examId,pageNumber,updatedAt,syncStatus",
+      results: "id,attemptId,examId,userId,createdAt,syncStatus",
+      questionResults: "id,examResultId,attemptId,examId,questionNumber,result,syncStatus",
+      errorNotebookItems: "id,userId,examId,attemptId,questionNumber,status,createdAt,syncStatus",
+      questionAnalyses: "id,examId,questionNumber,discipline,topic,createdAt,syncStatus",
+      notebooks: "id,userId,isFavorite,updatedAt,deletedAt,syncStatus",
+      notebookSections: "id,notebookId,userId,position,updatedAt,syncStatus",
+      notebookPages: "id,notebookId,sectionId,userId,position,updatedAt,deletedAt,syncStatus",
+      notebookElements: "id,pageId,notebookId,userId,elementType,zIndex,updatedAt,deletedAt,syncStatus",
+      notebookFiles: "id,notebookId,userId,fileType,createdAt,syncStatus",
       syncQueue: "id,entity,entityId,status,createdAt,updatedAt",
       deviceState: "key"
     });
@@ -1026,6 +1087,259 @@ export async function deleteErrorNotebookItem(id: string) {
     await provalabDb.errorNotebookItems.delete(id);
     await queueSync("error_notebook_item", id, { id, deleted: true });
   });
+}
+
+export async function createOfflineNotebook(input: {
+  title: string;
+  description?: string | null;
+  category?: string | null;
+  coverValue?: string;
+  icon?: string;
+  isFavorite?: boolean;
+}) {
+  const now = new Date().toISOString();
+  const userId = await getLocalOwnerId();
+  const notebook: OfflineNotebook = {
+    id: crypto.randomUUID(),
+    userId,
+    title: input.title.trim() || "Caderno sem título",
+    description: input.description?.trim() || null,
+    category: input.category?.trim() || null,
+    coverType: "color",
+    coverValue: input.coverValue || "#4f46e5",
+    icon: input.icon || "BookOpen",
+    isFavorite: Boolean(input.isFavorite),
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+    syncStatus: "queued"
+  };
+
+  await provalabDb.transaction("rw", provalabDb.notebooks, provalabDb.syncQueue, async () => {
+    await provalabDb.notebooks.put(notebook);
+    await queueSync("notebook", notebook.id, notebook);
+  });
+
+  return notebook;
+}
+
+export async function loadLocalNotebooks() {
+  return (await provalabDb.notebooks.orderBy("updatedAt").reverse().toArray())
+    .filter((notebook) => !notebook.deletedAt);
+}
+
+export async function updateOfflineNotebook(notebookId: string, patch: Partial<Pick<OfflineNotebook, "title" | "description" | "category" | "coverValue" | "icon" | "isFavorite">>) {
+  const current = await provalabDb.notebooks.get(notebookId);
+  if (!current || current.deletedAt) return null;
+  const updated = { ...current, ...patch, updatedAt: new Date().toISOString(), syncStatus: "queued" as const };
+  await provalabDb.transaction("rw", provalabDb.notebooks, provalabDb.syncQueue, async () => {
+    await provalabDb.notebooks.put(updated);
+    await queueSync("notebook", updated.id, updated);
+  });
+  return updated;
+}
+
+export async function deleteOfflineNotebook(notebookId: string) {
+  const current = await provalabDb.notebooks.get(notebookId);
+  if (!current || current.deletedAt) return;
+  const now = new Date().toISOString();
+  const deleted = { ...current, deletedAt: now, updatedAt: now, syncStatus: "queued" as const };
+  await provalabDb.transaction("rw", provalabDb.notebooks, provalabDb.syncQueue, async () => {
+    await provalabDb.notebooks.put(deleted);
+    await queueSync("notebook", deleted.id, { ...deleted, deleted: true });
+  });
+}
+
+export async function loadNotebookBundle(notebookId: string): Promise<NotebookBundle | null> {
+  const notebook = await provalabDb.notebooks.get(notebookId);
+  if (!notebook || notebook.deletedAt) return null;
+
+  const [sections, pages, elements, files] = await Promise.all([
+    provalabDb.notebookSections.where("notebookId").equals(notebookId).toArray(),
+    provalabDb.notebookPages.where("notebookId").equals(notebookId).toArray(),
+    provalabDb.notebookElements.where("notebookId").equals(notebookId).toArray(),
+    provalabDb.notebookFiles.where("notebookId").equals(notebookId).toArray()
+  ]);
+
+  return {
+    notebook,
+    sections: sections.sort((a, b) => a.position - b.position),
+    pages: pages.filter((page) => !page.deletedAt).sort((a, b) => a.position - b.position),
+    elements: elements.filter((element) => !element.deletedAt).sort((a, b) => a.zIndex - b.zIndex),
+    files
+  };
+}
+
+export async function createOfflineNotebookPage(input: {
+  notebookId: string;
+  title?: string;
+  pageType: OfflineNotebookPage["pageType"];
+  width: number | null;
+  height: number | null;
+  unit: OfflineNotebookPage["unit"];
+  orientation: OfflineNotebookPage["orientation"];
+  backgroundType: OfflineNotebookPage["backgroundType"];
+  sectionId?: string | null;
+  sourceType?: OfflineNotebookPage["sourceType"];
+  sourceFileId?: string | null;
+  sourcePdfPage?: number | null;
+}) {
+  const now = new Date().toISOString();
+  const notebook = await provalabDb.notebooks.get(input.notebookId);
+  if (!notebook || notebook.deletedAt) throw new Error("Caderno não encontrado neste dispositivo.");
+  const pages = await provalabDb.notebookPages.where("notebookId").equals(input.notebookId).toArray();
+  const position = pages.filter((page) => !page.deletedAt).reduce((max, page) => Math.max(max, page.position), 0) + 1;
+  const page: OfflineNotebookPage = {
+    id: crypto.randomUUID(),
+    notebookId: input.notebookId,
+    sectionId: input.sectionId ?? null,
+    userId: notebook.userId,
+    title: input.title?.trim() || `Página ${position}`,
+    pageType: input.pageType,
+    width: input.width,
+    height: input.height,
+    unit: input.unit,
+    orientation: input.orientation,
+    backgroundType: input.backgroundType,
+    position,
+    sourceType: input.sourceType ?? "blank",
+    sourceFileId: input.sourceFileId ?? null,
+    sourcePdfPage: input.sourcePdfPage ?? null,
+    viewportX: 0,
+    viewportY: 0,
+    viewportZoom: 1,
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+    syncStatus: "queued"
+  };
+  const updatedNotebook = { ...notebook, updatedAt: now, syncStatus: "queued" as const };
+
+  await runOfflineTransaction([provalabDb.notebookPages, provalabDb.notebooks, provalabDb.syncQueue], async () => {
+    await provalabDb.notebookPages.put(page);
+    await provalabDb.notebooks.put(updatedNotebook);
+    await queueSync("notebook_page", page.id, page);
+    await queueSync("notebook", updatedNotebook.id, updatedNotebook);
+  });
+  return page;
+}
+
+export async function updateOfflineNotebookPage(pageId: string, patch: Partial<Pick<OfflineNotebookPage, "title" | "position" | "viewportX" | "viewportY" | "viewportZoom" | "backgroundType">>) {
+  const current = await provalabDb.notebookPages.get(pageId);
+  if (!current || current.deletedAt) return null;
+  const updated = { ...current, ...patch, updatedAt: new Date().toISOString(), syncStatus: "queued" as const };
+  await provalabDb.transaction("rw", provalabDb.notebookPages, provalabDb.syncQueue, async () => {
+    await provalabDb.notebookPages.put(updated);
+    await queueSync("notebook_page", updated.id, updated);
+  });
+  return updated;
+}
+
+export async function reorderOfflineNotebookPages(notebookId: string, orderedPageIds: string[]) {
+  const pages = await provalabDb.notebookPages.where("notebookId").equals(notebookId).toArray();
+  const byId = new Map(pages.map((page) => [page.id, page]));
+  const now = new Date().toISOString();
+  const updated = orderedPageIds.flatMap((id, index) => {
+    const page = byId.get(id);
+    return page && !page.deletedAt ? [{ ...page, position: index + 1, updatedAt: now, syncStatus: "queued" as const }] : [];
+  });
+  if (!updated.length) return;
+  await runOfflineTransaction([provalabDb.notebookPages, provalabDb.syncQueue], async () => {
+    await provalabDb.notebookPages.bulkPut(updated);
+    await Promise.all(updated.map((page) => queueSync("notebook_page", page.id, page)));
+  });
+}
+
+export async function duplicateOfflineNotebookPage(pageId: string) {
+  const source = await provalabDb.notebookPages.get(pageId);
+  if (!source || source.deletedAt) return null;
+  const copy = await createOfflineNotebookPage({
+    notebookId: source.notebookId,
+    title: `${source.title} (cópia)`,
+    pageType: source.pageType,
+    width: source.width,
+    height: source.height,
+    unit: source.unit,
+    orientation: source.orientation,
+    backgroundType: source.backgroundType,
+    sectionId: source.sectionId,
+    sourceType: source.sourceType,
+    sourceFileId: source.sourceFileId,
+    sourcePdfPage: source.sourcePdfPage
+  });
+  const sourceElements = await provalabDb.notebookElements.where("pageId").equals(source.id).toArray();
+  await Promise.all(sourceElements.filter((element) => !element.deletedAt).map((element) => saveOfflineNotebookElement({
+    ...element,
+    id: crypto.randomUUID(),
+    pageId: copy.id,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  })));
+  return copy;
+}
+
+export async function deleteOfflineNotebookPage(pageId: string) {
+  const page = await provalabDb.notebookPages.get(pageId);
+  if (!page || page.deletedAt) return;
+  const now = new Date().toISOString();
+  const deleted = { ...page, deletedAt: now, updatedAt: now, syncStatus: "queued" as const };
+  await provalabDb.transaction("rw", provalabDb.notebookPages, provalabDb.syncQueue, async () => {
+    await provalabDb.notebookPages.put(deleted);
+    await queueSync("notebook_page", page.id, { ...deleted, deleted: true });
+  });
+}
+
+export async function saveOfflineNotebookElement(input: Omit<OfflineNotebookElement, "syncStatus">) {
+  const existing = await provalabDb.notebookElements.get(input.id);
+  const element: OfflineNotebookElement = {
+    ...input,
+    createdAt: existing?.createdAt ?? input.createdAt ?? new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    deletedAt: null,
+    syncStatus: "queued"
+  };
+  await provalabDb.transaction("rw", provalabDb.notebookElements, provalabDb.syncQueue, async () => {
+    await provalabDb.notebookElements.put(element);
+    await queueSync("notebook_element", element.id, element);
+  });
+  return element;
+}
+
+export async function deleteOfflineNotebookElement(id: string) {
+  const current = await provalabDb.notebookElements.get(id);
+  if (!current || current.deletedAt) return;
+  const deleted = { ...current, deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), syncStatus: "queued" as const };
+  await provalabDb.transaction("rw", provalabDb.notebookElements, provalabDb.syncQueue, async () => {
+    await provalabDb.notebookElements.put(deleted);
+    await queueSync("notebook_element", id, { ...deleted, deleted: true });
+  });
+}
+
+export async function saveOfflineNotebookFile(input: { notebookId: string; file: File; fileType: OfflineNotebookFile["fileType"] }) {
+  const notebook = await provalabDb.notebooks.get(input.notebookId);
+  if (!notebook || notebook.deletedAt) throw new Error("Caderno não encontrado neste dispositivo.");
+  const now = new Date().toISOString();
+  const extension = input.file.name.includes(".") ? input.file.name.split(".").pop() : "bin";
+  const file: OfflineNotebookFile = {
+    id: crypto.randomUUID(),
+    notebookId: notebook.id,
+    userId: notebook.userId,
+    storageBucket: "notebook-files",
+    storagePath: `${notebook.userId}/${notebook.id}/${input.fileType}s/${crypto.randomUUID()}.${extension}`,
+    fileType: input.fileType,
+    mimeType: input.file.type || "application/octet-stream",
+    originalName: input.file.name,
+    sizeBytes: input.file.size,
+    checksum: await calculateSha256(input.file),
+    createdAt: now,
+    blob: input.file,
+    syncStatus: "queued"
+  };
+  await provalabDb.transaction("rw", provalabDb.notebookFiles, provalabDb.syncQueue, async () => {
+    await provalabDb.notebookFiles.put(file);
+    await queueSync("notebook_file", file.id, { ...file, blob: undefined });
+  });
+  return file;
 }
 
 export async function seedStandalonePdfAttempt(file: File) {

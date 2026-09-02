@@ -69,6 +69,27 @@ button {
   grid-template-columns: 44px repeat(5, minmax(42px, 1fr)) 42px;
 }
 
+.toolbar-button {
+  display: inline-flex;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.5rem;
+  color: #334155;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.toolbar-button:hover:not(:disabled) {
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.toolbar-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
 @media (max-width: 720px) {
   .answer-grid {
     grid-template-columns: 32px repeat(5, minmax(38px, 1fr)) 36px;

@@ -9,6 +9,7 @@ import {
   FilePlus2,
   Home,
   Landmark,
+  NotebookPen,
   Settings,
   TriangleAlert
 } from "lucide-react";
@@ -19,6 +20,7 @@ const items = [
   { href: "/dashboard", label: "Início", icon: Home },
   { href: "/exams/new", label: "Nova prova", icon: FilePlus2 },
   { href: "/exams", label: "Minhas provas", icon: BookOpen },
+  { href: "/notebooks", label: "Cadernos", icon: NotebookPen },
   { href: "/performance", label: "Desempenho", icon: BarChart3 },
   { href: "/boards", label: "Bancas", icon: Landmark },
   { href: "/error-notebook", label: "Erros", icon: TriangleAlert },

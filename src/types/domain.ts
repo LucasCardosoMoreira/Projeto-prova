@@ -47,6 +47,14 @@ export type AnswerKeyItemStatus = "valid" | "cancelled" | "changed" | "multiple"
 export type AnnotationTool = "pen" | "highlighter" | "eraser" | "selection";
 export type QuestionResultStatus = "correct" | "incorrect" | "blank" | "cancelled";
 
+export type NotebookCoverType = "color" | "image" | "template";
+export type NotebookPageType = "a4" | "a3" | "a5" | "letter" | "legal" | "square" | "16_9" | "4_3" | "custom" | "infinite" | "pdf";
+export type NotebookOrientation = "portrait" | "landscape";
+export type NotebookPageBackground = "blank" | "ruled" | "grid" | "dotted" | "dark";
+export type NotebookPageSource = "blank" | "pdf_page" | "template";
+export type NotebookElementType = "stroke" | "highlight" | "text" | "image" | "pdf_page" | "youtube" | "shape" | "sticky_note" | "link";
+export type NotebookFileType = "image" | "pdf" | "thumbnail" | "export";
+
 export interface ExamBoard {
   id: UUID;
   name: string;
@@ -286,4 +294,86 @@ export interface ExamMetadataDraft {
   metadataConfidence: number;
   versionConfidence: number;
   answerKeyConfidence: number;
+}
+
+export interface Notebook {
+  id: UUID;
+  userId: UUID;
+  title: string;
+  description: string | null;
+  category: string | null;
+  coverType: NotebookCoverType;
+  coverValue: string;
+  icon: string;
+  isFavorite: boolean;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export interface NotebookSection {
+  id: UUID;
+  notebookId: UUID;
+  userId: UUID;
+  title: string;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotebookPage {
+  id: UUID;
+  notebookId: UUID;
+  sectionId: UUID | null;
+  userId: UUID;
+  title: string;
+  pageType: NotebookPageType;
+  width: number | null;
+  height: number | null;
+  unit: "mm" | "px" | "world";
+  orientation: NotebookOrientation | null;
+  backgroundType: NotebookPageBackground;
+  position: number;
+  sourceType: NotebookPageSource;
+  sourceFileId: UUID | null;
+  sourcePdfPage: number | null;
+  viewportX: number;
+  viewportY: number;
+  viewportZoom: number;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export interface NotebookElement {
+  id: UUID;
+  pageId: UUID;
+  notebookId: UUID;
+  userId: UUID;
+  elementType: NotebookElementType;
+  x: number;
+  y: number;
+  width: number | null;
+  height: number | null;
+  rotation: number;
+  zIndex: number;
+  payload: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export interface NotebookFile {
+  id: UUID;
+  notebookId: UUID;
+  userId: UUID;
+  storageBucket: string;
+  storagePath: string;
+  fileType: NotebookFileType;
+  mimeType: string;
+  originalName: string;
+  sizeBytes: number;
+  checksum: string | null;
+  createdAt: string;
+  blob?: Blob;
 }

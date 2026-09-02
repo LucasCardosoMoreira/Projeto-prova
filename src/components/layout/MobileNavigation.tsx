@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookOpen, FilePlus2, Home, Settings } from "lucide-react";
+import { BarChart3, BookOpen, FilePlus2, Home, NotebookPen, Settings } from "lucide-react";
 import { cn } from "@/utils/cn";
 
 const items = [
   { href: "/dashboard", label: "Início", icon: Home },
   { href: "/exams/new", label: "Nova prova", icon: FilePlus2 },
   { href: "/exams", label: "Provas", icon: BookOpen },
+  { href: "/notebooks", label: "Cadernos", icon: NotebookPen },
   { href: "/performance", label: "Desempenho", icon: BarChart3 },
   { href: "/settings", label: "Conta", icon: Settings }
 ] as const;
@@ -26,7 +27,7 @@ export function MobileNavigation() {
 
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-white/95 px-1 pt-2 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur md:hidden [padding-bottom:calc(env(safe-area-inset-bottom)+0.5rem)]"
+      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-border bg-white/95 px-1 pt-2 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur md:hidden [padding-bottom:calc(env(safe-area-inset-bottom)+0.5rem)]"
       aria-label="Navegação principal"
     >
       {items.map((item) => {

@@ -12,6 +12,11 @@ import {
   type OfflineExamFile,
   type OfflineExamResult,
   type OfflineErrorNotebookItem,
+  type OfflineNotebook,
+  type OfflineNotebookElement,
+  type OfflineNotebookFile,
+  type OfflineNotebookPage,
+  type OfflineNotebookSection,
   type OfflineQuestionAnalysis,
   type OfflineQuestionResult,
   type OfflineUserAnswer
@@ -49,7 +54,12 @@ const ENTITY_SYNC_ORDER: Record<string, number> = {
   answer: 7,
   annotation: 8,
   result: 9,
-  error_notebook_item: 10
+  error_notebook_item: 10,
+  notebook: 11,
+  notebook_section: 12,
+  notebook_page: 13,
+  notebook_file: 14,
+  notebook_element: 15
 };
 
 export async function flushSyncQueue(): Promise<SyncReport> {
@@ -112,9 +122,13 @@ export async function flushSyncQueue(): Promise<SyncReport> {
  */
 export async function synchronizeCloudState(): Promise<CloudSyncReport> {
   const pushed = await flushSyncQueue();
-  const pulled = await pullCloudState();
+  const [pulled, notebookPull] = await Promise.all([pullCloudState(), pullNotebookCloudState()]);
 
-  return { ...pushed, ...pulled };
+  return {
+    ...pushed,
+    pulled: pulled.pulled + notebookPull.pulled,
+    downloadedFiles: pulled.downloadedFiles + notebookPull.downloadedFiles
+  };
 }
 
 async function pullCloudState(): Promise<{ pulled: number; downloadedFiles: number }> {
@@ -334,6 +348,100 @@ async function pullCloudState(): Promise<{ pulled: number; downloadedFiles: numb
     pulled: syncedExams.length,
     downloadedFiles: syncedFiles.filter((file) => !queuedIds.has(`exam_file:${file.id}`)).length
   };
+}
+
+async function pullNotebookCloudState(): Promise<{ pulled: number; downloadedFiles: number }> {
+  const supabase = createSupabaseBrowserClient();
+  if (!supabase || !navigator.onLine) return { pulled: 0, downloadedFiles: 0 };
+
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { pulled: 0, downloadedFiles: 0 };
+
+  const { data: notebookRows, error: notebookError } = await supabase
+    .from("notebooks")
+    .select("*")
+    .eq("user_id", user.id)
+    .is("deleted_at", null);
+  if (notebookError) throw notebookError;
+  const notebookIds = (notebookRows ?? []).map((notebook) => notebook.id);
+  if (!notebookIds.length) return { pulled: 0, downloadedFiles: 0 };
+
+  const [sectionsResult, pagesResult, elementsResult, filesResult] = await Promise.all([
+    supabase.from("notebook_sections").select("*").in("notebook_id", notebookIds),
+    supabase.from("notebook_pages").select("*").in("notebook_id", notebookIds),
+    supabase.from("page_elements").select("*").in("notebook_id", notebookIds),
+    supabase.from("notebook_files").select("*").in("notebook_id", notebookIds)
+  ]);
+  const error = [sectionsResult, pagesResult, elementsResult, filesResult].find((result) => result.error)?.error;
+  if (error) throw error;
+
+  const queuedIds = new Set((await provalabDb.syncQueue.toArray()).map((item) => item.id));
+  const shouldWrite = (entity: string, id: string) => !queuedIds.has(`${entity}:${id}`);
+  const remoteFiles = await Promise.all((filesResult.data ?? []).map(async (file) => {
+    const local = await provalabDb.notebookFiles.get(file.id);
+    let blob = local?.blob;
+    if (!blob || local.storagePath !== file.storage_path || local.checksum !== file.checksum) {
+      const download = await supabase.storage.from(file.storage_bucket).download(file.storage_path);
+      if (download.error || !download.data) return null;
+      blob = download.data;
+    }
+    return {
+      id: file.id,
+      notebookId: file.notebook_id,
+      userId: file.user_id,
+      storageBucket: file.storage_bucket,
+      storagePath: file.storage_path,
+      fileType: file.file_type,
+      mimeType: file.mime_type,
+      originalName: file.original_name,
+      sizeBytes: Number(file.size_bytes),
+      checksum: file.checksum,
+      createdAt: file.created_at,
+      blob,
+      syncStatus: "synced" as const
+    } satisfies OfflineNotebookFile;
+  }));
+
+  const notebooks = (notebookRows ?? []).filter((row) => shouldWrite("notebook", row.id)).map((row) => ({
+    id: row.id, userId: row.user_id, title: row.title, description: row.description, category: row.category,
+    coverType: row.cover_type, coverValue: row.cover_value, icon: row.icon, isFavorite: row.is_favorite,
+    createdAt: row.created_at, updatedAt: row.updated_at, deletedAt: row.deleted_at, syncStatus: "synced" as const
+  })) as OfflineNotebook[];
+  const sections = (sectionsResult.data ?? []).filter((row) => shouldWrite("notebook_section", row.id)).map((row) => ({
+    id: row.id, notebookId: row.notebook_id, userId: row.user_id, title: row.title, position: row.position,
+    createdAt: row.created_at, updatedAt: row.updated_at, syncStatus: "synced" as const
+  })) as OfflineNotebookSection[];
+  const pages = (pagesResult.data ?? []).filter((row) => shouldWrite("notebook_page", row.id)).map((row) => ({
+    id: row.id, notebookId: row.notebook_id, sectionId: row.section_id, userId: row.user_id, title: row.title,
+    pageType: row.page_type, width: row.width, height: row.height, unit: row.unit, orientation: row.orientation,
+    backgroundType: row.background_type, position: row.position, sourceType: row.source_type,
+    sourceFileId: row.source_file_id, sourcePdfPage: row.source_pdf_page, viewportX: Number(row.viewport_x),
+    viewportY: Number(row.viewport_y), viewportZoom: Number(row.viewport_zoom), createdAt: row.created_at,
+    updatedAt: row.updated_at, deletedAt: row.deleted_at, syncStatus: "synced" as const
+  })) as OfflineNotebookPage[];
+  const elements = (elementsResult.data ?? []).filter((row) => shouldWrite("notebook_element", row.id)).map((row) => ({
+    id: row.id, pageId: row.page_id, notebookId: row.notebook_id, userId: row.user_id, elementType: row.element_type,
+    x: Number(row.x), y: Number(row.y), width: row.width === null ? null : Number(row.width),
+    height: row.height === null ? null : Number(row.height), rotation: Number(row.rotation), zIndex: row.z_index,
+    payload: row.payload ?? {}, createdAt: row.created_at, updatedAt: row.updated_at, deletedAt: row.deleted_at,
+    syncStatus: "synced" as const
+  })) as OfflineNotebookElement[];
+  const files = remoteFiles.filter((file): file is OfflineNotebookFile => Boolean(file) && shouldWrite("notebook_file", file.id));
+
+  await runCloudTransaction(
+    [provalabDb.notebooks, provalabDb.notebookSections, provalabDb.notebookPages, provalabDb.notebookElements, provalabDb.notebookFiles],
+    async () => {
+      await Promise.all([
+        provalabDb.notebooks.bulkPut(notebooks),
+        provalabDb.notebookSections.bulkPut(sections),
+        provalabDb.notebookPages.bulkPut(pages),
+        provalabDb.notebookElements.bulkPut(elements),
+        provalabDb.notebookFiles.bulkPut(files)
+      ]);
+    }
+  );
+
+  return { pulled: notebooks.length + pages.length + elements.length, downloadedFiles: files.length };
 }
 
 async function pushItem(entity: string, payload: unknown, userId: string) {
@@ -622,6 +730,88 @@ async function pushItem(entity: string, payload: unknown, userId: string) {
       { onConflict: "attempt_id,question_number" }
     );
 
+    if (error) throw error;
+    return true;
+  }
+
+  if (entity === "notebook") {
+    const notebook = payload as OfflineNotebook & { deleted?: boolean };
+    if (notebook.deleted) {
+      const { error } = await supabase.from("notebooks").update({ deleted_at: notebook.deletedAt }).eq("id", notebook.id);
+      if (error) throw error;
+      return true;
+    }
+    const { error } = await supabase.from("notebooks").upsert({
+      id: notebook.id, user_id: userId, title: notebook.title, description: notebook.description, category: notebook.category,
+      cover_type: notebook.coverType, cover_value: notebook.coverValue, icon: notebook.icon, is_favorite: notebook.isFavorite,
+      created_at: notebook.createdAt, updated_at: notebook.updatedAt, deleted_at: notebook.deletedAt
+    });
+    if (error) throw error;
+    await provalabDb.notebooks.update(notebook.id, { userId, syncStatus: "synced" });
+    return true;
+  }
+
+  if (entity === "notebook_section") {
+    const section = payload as OfflineNotebookSection;
+    const { error } = await supabase.from("notebook_sections").upsert({
+      id: section.id, notebook_id: section.notebookId, user_id: userId, title: section.title, position: section.position,
+      created_at: section.createdAt, updated_at: section.updatedAt
+    });
+    if (error) throw error;
+    return true;
+  }
+
+  if (entity === "notebook_page") {
+    const page = payload as OfflineNotebookPage & { deleted?: boolean };
+    if (page.deleted) {
+      const { error } = await supabase.from("notebook_pages").update({ deleted_at: page.deletedAt, updated_at: page.updatedAt }).eq("id", page.id);
+      if (error) throw error;
+      return true;
+    }
+    const { error } = await supabase.from("notebook_pages").upsert({
+      id: page.id, notebook_id: page.notebookId, section_id: page.sectionId, user_id: userId, title: page.title,
+      page_type: page.pageType, width: page.width, height: page.height, unit: page.unit, orientation: page.orientation,
+      background_type: page.backgroundType, position: page.position, source_type: page.sourceType,
+      source_file_id: page.sourceFileId, source_pdf_page: page.sourcePdfPage, viewport_x: page.viewportX,
+      viewport_y: page.viewportY, viewport_zoom: page.viewportZoom, created_at: page.createdAt,
+      updated_at: page.updatedAt, deleted_at: page.deletedAt
+    });
+    if (error) throw error;
+    return true;
+  }
+
+  if (entity === "notebook_file") {
+    const queuedFile = payload as OfflineNotebookFile;
+    const file = await provalabDb.notebookFiles.get(queuedFile.id);
+    if (!file?.blob) return false;
+    const upload = await supabase.storage.from(file.storageBucket).upload(file.storagePath, file.blob, {
+      contentType: file.mimeType,
+      upsert: true
+    });
+    if (upload.error) throw upload.error;
+    const { error } = await supabase.from("notebook_files").upsert({
+      id: file.id, notebook_id: file.notebookId, user_id: userId, storage_bucket: file.storageBucket,
+      storage_path: file.storagePath, file_type: file.fileType, mime_type: file.mimeType, original_name: file.originalName,
+      size_bytes: file.sizeBytes, checksum: file.checksum, created_at: file.createdAt
+    });
+    if (error) throw error;
+    await provalabDb.notebookFiles.update(file.id, { userId, syncStatus: "synced" });
+    return true;
+  }
+
+  if (entity === "notebook_element") {
+    const element = payload as OfflineNotebookElement & { deleted?: boolean };
+    if (element.deleted) {
+      const { error } = await supabase.from("page_elements").update({ deleted_at: element.deletedAt, updated_at: element.updatedAt }).eq("id", element.id);
+      if (error) throw error;
+      return true;
+    }
+    const { error } = await supabase.from("page_elements").upsert({
+      id: element.id, page_id: element.pageId, notebook_id: element.notebookId, user_id: userId,
+      element_type: element.elementType, x: element.x, y: element.y, width: element.width, height: element.height,
+      rotation: element.rotation, z_index: element.zIndex, payload: element.payload, created_at: element.createdAt,
+      updated_at: element.updatedAt, deleted_at: element.deletedAt
+    });
     if (error) throw error;
     return true;
   }

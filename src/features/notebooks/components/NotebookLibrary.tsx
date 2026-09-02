@@ -1,0 +1,136 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { BookOpen, FolderPlus, MoreHorizontal, Search, Star, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { createOfflineNotebook, deleteOfflineNotebook, loadLocalNotebooks, type OfflineNotebook, updateOfflineNotebook } from "@/features/offline/local-db";
+import { synchronizeCloudState } from "@/features/offline/sync-queue";
+
+const coverColors = ["#4f46e5", "#0f766e", "#2563eb", "#be123c", "#a16207", "#334155"];
+
+export function NotebookLibrary() {
+  const [notebooks, setNotebooks] = useState<OfflineNotebook[]>([]);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"all" | "favorites" | "recent">("all");
+  const [creating, setCreating] = useState(false);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("");
+  const [coverValue, setCoverValue] = useState(coverColors[0]);
+
+  const refresh = () => loadLocalNotebooks().then(setNotebooks).catch(() => setNotebooks([]));
+
+  useEffect(() => {
+    synchronizeCloudState().catch(() => undefined).finally(refresh);
+  }, []);
+
+  const visibleNotebooks = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    return notebooks.filter((notebook) => {
+      if (filter === "favorites" && !notebook.isFavorite) return false;
+      if (normalized && ![notebook.title, notebook.description, notebook.category].filter(Boolean).join(" ").toLowerCase().includes(normalized)) return false;
+      return true;
+    });
+  }, [filter, notebooks, query]);
+
+  async function createNotebook() {
+    if (!title.trim()) return;
+    const notebook = await createOfflineNotebook({ title, description, category, coverValue });
+    setCreating(false);
+    setTitle("");
+    setDescription("");
+    setCategory("");
+    await refresh();
+    window.location.assign(`/notebooks/${notebook.id}`);
+  }
+
+  async function toggleFavorite(notebook: OfflineNotebook) {
+    await updateOfflineNotebook(notebook.id, { isFavorite: !notebook.isFavorite });
+    refresh();
+  }
+
+  async function removeNotebook(notebook: OfflineNotebook) {
+    if (!window.confirm(`Excluir o caderno "${notebook.title}"?`)) return;
+    await deleteOfflineNotebook(notebook.id);
+    refresh();
+  }
+
+  return (
+    <div className="mx-auto max-w-[1480px] space-y-8">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-primary">Seu espaço de estudo</p>
+          <h1 className="mt-1 text-4xl font-bold">Meus cadernos</h1>
+          <p className="mt-2 text-lg text-slate-600">Organize suas anotações, PDFs e mapas de estudo em um só lugar.</p>
+        </div>
+        <Button icon={<FolderPlus size={19} />} onClick={() => setCreating(true)}>Novo caderno</Button>
+      </div>
+
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <label className="relative block w-full md:max-w-md">
+          <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={21} />
+          <input className="min-h-12 w-full rounded-lg border border-border bg-white pl-12 pr-4 outline-none ring-primary/20 focus:ring-4" placeholder="Pesquisar cadernos..." value={query} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+        <div className="flex overflow-x-auto rounded-lg border border-border bg-white p-1">
+          {(["all", "favorites", "recent"] as const).map((item) => (
+            <button key={item} type="button" onClick={() => setFilter(item)} className={`min-h-10 whitespace-nowrap rounded-md px-4 text-sm font-semibold ${filter === item ? "bg-primary text-white" : "text-slate-600 hover:bg-primary-50"}`}>
+              {item === "all" ? "Todos" : item === "favorites" ? "Favoritos" : "Recentes"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {visibleNotebooks.length ? (
+        <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {visibleNotebooks.map((notebook) => (
+            <Card key={notebook.id} className="group relative overflow-hidden p-0">
+              <Link href={`/notebooks/${notebook.id}`} className="block p-5">
+                <div className="flex h-36 items-end rounded-lg p-5 text-white shadow-inner" style={{ backgroundColor: notebook.coverValue }}>
+                  <BookOpen size={34} />
+                  <span className="ml-3 text-xl font-bold">{notebook.title}</span>
+                </div>
+                <div className="pt-4">
+                  <h2 className="truncate text-xl font-bold">{notebook.title}</h2>
+                  <p className="mt-1 min-h-5 truncate text-sm text-slate-600">{notebook.description || notebook.category || "Caderno de estudos"}</p>
+                  <p className="mt-3 text-sm font-medium text-slate-500">Atualizado {new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium" }).format(new Date(notebook.updatedAt))}</p>
+                </div>
+              </Link>
+              <div className="absolute right-3 top-3 flex gap-1">
+                <button type="button" className="flex size-10 items-center justify-center rounded-lg bg-white/90 text-slate-700 shadow-sm" aria-label="Favoritar caderno" onClick={() => toggleFavorite(notebook)}>
+                  <Star size={18} fill={notebook.isFavorite ? "currentColor" : "none"} className={notebook.isFavorite ? "text-amber-500" : ""} />
+                </button>
+                <button type="button" className="flex size-10 items-center justify-center rounded-lg bg-white/90 text-slate-700 shadow-sm" aria-label="Excluir caderno" onClick={() => removeNotebook(notebook)}>
+                  <Trash2 size={18} />
+                </button>
+              </div>
+            </Card>
+          ))}
+        </section>
+      ) : (
+        <Card className="p-10 text-center">
+          <span className="mx-auto flex size-16 items-center justify-center rounded-lg bg-primary-50 text-primary"><BookOpen size={30} /></span>
+          <h2 className="mt-5 text-2xl font-bold">Seu primeiro caderno começa aqui</h2>
+          <p className="mx-auto mt-2 max-w-lg text-slate-600">Crie páginas, faça anotações livres e reúna PDFs da sua preparação.</p>
+          <Button className="mt-6" icon={<FolderPlus size={19} />} onClick={() => setCreating(true)}>Criar caderno</Button>
+        </Card>
+      )}
+
+      {creating ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/40 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Novo caderno">
+          <Card className="w-full max-w-xl p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4"><div><h2 className="text-2xl font-bold">Novo caderno</h2><p className="mt-1 text-slate-600">Escolha uma capa simples e comece a estudar.</p></div><MoreHorizontal className="text-slate-400" /></div>
+            <div className="mt-6 space-y-4">
+              <label className="block text-sm font-semibold">Nome<input autoFocus className="mt-2 min-h-12 w-full rounded-lg border border-border px-3 outline-none ring-primary/20 focus:ring-4" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ex.: Banco de Dados" /></label>
+              <label className="block text-sm font-semibold">Descrição opcional<input className="mt-2 min-h-12 w-full rounded-lg border border-border px-3 outline-none ring-primary/20 focus:ring-4" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Aulas, exercícios e revisões" /></label>
+              <label className="block text-sm font-semibold">Categoria opcional<input className="mt-2 min-h-12 w-full rounded-lg border border-border px-3 outline-none ring-primary/20 focus:ring-4" value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Concurso, faculdade ou pessoal" /></label>
+              <div><p className="text-sm font-semibold">Capa</p><div className="mt-2 flex gap-3">{coverColors.map((color) => <button key={color} type="button" onClick={() => setCoverValue(color)} aria-label={`Capa ${color}`} className={`size-10 rounded-full border-4 ${coverValue === color ? "border-slate-950" : "border-white"}`} style={{ backgroundColor: color }} />)}</div></div>
+            </div>
+            <div className="mt-7 flex justify-end gap-3"><Button variant="secondary" onClick={() => setCreating(false)}>Cancelar</Button><Button disabled={!title.trim()} onClick={createNotebook}>Criar caderno</Button></div>
+          </Card>
+        </div>
+      ) : null}
+    </div>
+  );
+}
