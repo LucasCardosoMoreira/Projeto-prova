@@ -25,7 +25,9 @@ export function NotebookCanvas({
   onUpdateElement,
   onDeleteElement,
   onSelectElement,
-  onViewportChange
+  onViewportChange,
+  embedded = false,
+  onActivate
 }: {
   page: OfflineNotebookPage;
   elements: NotebookElement[];
@@ -35,11 +37,13 @@ export function NotebookCanvas({
   color: string;
   width: number;
   selectedElementId: string | null;
-  onCreateElement: (input: Omit<NotebookElement, "id" | "createdAt" | "updatedAt" | "deletedAt" | "userId" | "notebookId" | "pageId">) => void;
+  onCreateElement: (input: Omit<NotebookElement, "id" | "createdAt" | "updatedAt" | "deletedAt" | "userId" | "notebookId" | "pageId">, pageId?: string) => void;
   onUpdateElement: (element: NotebookElement) => void;
   onDeleteElement: (id: string) => void;
   onSelectElement: (id: string | null) => void;
   onViewportChange: (viewport: { x: number; y: number; zoom: number }) => void;
+  embedded?: boolean;
+  onActivate?: () => void;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -134,11 +138,13 @@ export function NotebookCanvas({
       setTextDraft(null);
       return;
     }
-    onCreateElement({ elementType: "text", x: textDraft.x, y: textDraft.y, width: isInfinite ? 380 : 0.42, height: null, rotation: 0, zIndex: nextZIndex(elements), payload: { text: textDraft.value.trim(), color: "#0f172a", fontSize: isInfinite ? 22 : 18, fontWeight: 500 } });
+    onCreateElement({ elementType: "text", x: textDraft.x, y: textDraft.y, width: isInfinite ? 380 : 0.42, height: null, rotation: 0, zIndex: nextZIndex(elements), payload: { text: textDraft.value.trim(), color: "#0f172a", fontSize: isInfinite ? 22 : 18, fontWeight: 500 } }, page.id);
     setTextDraft(null);
   }
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
+    onActivate?.();
+    if (embedded && tool === "hand") return;
     if (event.pointerType === "touch") {
       touchPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (touchPointersRef.current.size === 2) {
@@ -172,7 +178,7 @@ export function NotebookCanvas({
     }
     if (tool === "shape") {
       const point = getCanvasPoint(event);
-      onCreateElement({ elementType: "shape", x: point.x, y: point.y, width: isInfinite ? 260 : 0.3, height: shape === "line" ? (isInfinite ? 4 : 0.006) : isInfinite ? 150 : 0.18, rotation: 0, zIndex: nextZIndex(elements), payload: { shape, stroke: color, fill: "transparent", strokeWidth: 3 } });
+      onCreateElement({ elementType: "shape", x: point.x, y: point.y, width: isInfinite ? 260 : 0.3, height: shape === "line" ? (isInfinite ? 4 : 0.006) : isInfinite ? 150 : 0.18, rotation: 0, zIndex: nextZIndex(elements), payload: { shape, stroke: color, fill: "transparent", strokeWidth: 3 } }, page.id);
       return;
     }
     if (tool === "eraser") {
@@ -232,13 +238,14 @@ export function NotebookCanvas({
     const live = liveStrokeRef.current;
     if (!live) return;
     liveStrokeRef.current = null;
-    onCreateElement({ elementType: live.tool === "highlighter" ? "highlight" : "stroke", x: 0, y: 0, width: null, height: null, rotation: 0, zIndex: 1, payload: live });
+    onCreateElement({ elementType: live.tool === "highlighter" ? "highlight" : "stroke", x: 0, y: 0, width: null, height: null, rotation: 0, zIndex: 1, payload: live }, page.id);
     event.currentTarget.releasePointerCapture?.(event.pointerId);
     drawStrokes();
   }
 
   function handleWheel(event: WheelEvent<HTMLDivElement>) {
     if (!event.deltaY) return;
+    if (embedded && !event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
     const next = { ...cameraRef.current, zoom: Math.max(0.35, Math.min(4, cameraRef.current.zoom * (event.deltaY > 0 ? 0.9 : 1.1))) };
     setViewport(next, true);
@@ -269,11 +276,11 @@ export function NotebookCanvas({
   }
 
   return (
-    <div ref={viewportRef} className={`relative flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain ${isInfinite ? "bg-slate-200" : "bg-slate-200/90 p-6 md:p-10"}`} onWheel={handleWheel}>
+    <div ref={viewportRef} className={embedded ? "relative mx-auto w-full max-w-[980px]" : `relative flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain ${isInfinite ? "bg-slate-200" : "bg-slate-200/90 p-6 md:p-10"}`} onWheel={handleWheel}>
       <div
         ref={hostRef}
         className={`relative shrink-0 overflow-hidden shadow-[0_18px_46px_rgba(15,23,42,0.2)] ring-1 ring-slate-300 ${isInfinite ? "h-full w-full bg-white" : "w-full max-w-[980px] bg-white"}`}
-        style={isInfinite ? { touchAction: "none", backgroundColor: page.backgroundType === "dark" ? "#172033" : "#fff", backgroundImage: page.backgroundType === "ruled" ? "linear-gradient(to right, transparent 0, transparent 7.5%, #fb7185 7.5%, #fb7185 calc(7.5% + 1px), transparent calc(7.5% + 1px)), repeating-linear-gradient(to bottom, transparent 0, transparent 35px, #b7cce8 36px)" : page.backgroundType === "grid" ? "linear-gradient(#d7dfec 1px,transparent 1px),linear-gradient(90deg,#d7dfec 1px,transparent 1px)" : page.backgroundType === "dotted" ? "radial-gradient(#bac6d8 1px,transparent 1px)" : undefined, backgroundPosition: page.backgroundType === "ruled" ? "0 0, 0 28px" : undefined, backgroundSize: page.backgroundType === "grid" ? `${24 * camera.zoom}px ${24 * camera.zoom}px` : page.backgroundType === "dotted" ? `${18 * camera.zoom}px ${18 * camera.zoom}px` : undefined } : { touchAction: "none", aspectRatio: `${physicalAspect}`, ...pageBackgroundStyle(page.backgroundType), zoom: camera.zoom }}
+        style={isInfinite ? { touchAction: "none", backgroundColor: page.backgroundType === "dark" ? "#172033" : "#fff", backgroundImage: page.backgroundType === "ruled" ? "linear-gradient(to right, transparent 0, transparent 7.5%, #fb7185 7.5%, #fb7185 calc(7.5% + 1px), transparent calc(7.5% + 1px)), repeating-linear-gradient(to bottom, transparent 0, transparent 35px, #b7cce8 36px)" : page.backgroundType === "grid" ? "linear-gradient(#d7dfec 1px,transparent 1px),linear-gradient(90deg,#d7dfec 1px,transparent 1px)" : page.backgroundType === "dotted" ? "radial-gradient(#bac6d8 1px,transparent 1px)" : undefined, backgroundPosition: page.backgroundType === "ruled" ? "0 0, 0 28px" : undefined, backgroundSize: page.backgroundType === "grid" ? `${24 * camera.zoom}px ${24 * camera.zoom}px` : page.backgroundType === "dotted" ? `${18 * camera.zoom}px ${18 * camera.zoom}px` : undefined } : { touchAction: embedded && tool === "hand" ? "pan-y" : "none", aspectRatio: `${physicalAspect}`, ...pageBackgroundStyle(page.backgroundType), zoom: camera.zoom }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -286,7 +293,7 @@ export function NotebookCanvas({
         ))}
         {textDraft ? <textarea autoFocus className="absolute z-30 min-h-12 min-w-48 resize rounded border-2 border-primary bg-white/95 p-2 text-base shadow-lg outline-none" style={positionStyle(textDraft, isInfinite, camera, 0.42, null)} value={textDraft.value} onPointerDown={(event) => event.stopPropagation()} onChange={(event) => setTextDraft({ ...textDraft, value: event.target.value })} onBlur={commitText} onKeyDown={(event) => { if (event.key === "Escape") setTextDraft(null); if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) commitText(); }} placeholder="Escreva aqui" /> : null}
       </div>
-      <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 p-1 shadow-sm">{isInfinite ? <button type="button" className="toolbar-button size-9" aria-label="Centralizar conteúdo" title="Centralizar conteúdo" onPointerDown={(event) => event.stopPropagation()} onClick={centerContent}><LocateFixed size={16} /></button> : null}<button type="button" className="toolbar-button size-9" aria-label="Diminuir zoom" title="Diminuir zoom" onPointerDown={(event) => event.stopPropagation()} onClick={() => adjustZoom(0.85)}><Minus size={16} /></button><span className="min-w-12 text-center text-xs font-bold text-slate-700">{Math.round(camera.zoom * 100)}%</span><button type="button" className="toolbar-button size-9" aria-label="Aumentar zoom" title="Aumentar zoom" onPointerDown={(event) => event.stopPropagation()} onClick={() => adjustZoom(1.15)}><Plus size={16} /></button></div>
+      {!embedded ? <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 p-1 shadow-sm">{isInfinite ? <button type="button" className="toolbar-button size-9" aria-label="Centralizar conteúdo" title="Centralizar conteúdo" onPointerDown={(event) => event.stopPropagation()} onClick={centerContent}><LocateFixed size={16} /></button> : null}<button type="button" className="toolbar-button size-9" aria-label="Diminuir zoom" title="Diminuir zoom" onPointerDown={(event) => event.stopPropagation()} onClick={() => adjustZoom(0.85)}><Minus size={16} /></button><span className="min-w-12 text-center text-xs font-bold text-slate-700">{Math.round(camera.zoom * 100)}%</span><button type="button" className="toolbar-button size-9" aria-label="Aumentar zoom" title="Aumentar zoom" onPointerDown={(event) => event.stopPropagation()} onClick={() => adjustZoom(1.15)}><Plus size={16} /></button></div> : null}
     </div>
   );
 }

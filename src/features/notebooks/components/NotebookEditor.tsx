@@ -52,6 +52,7 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
   const [redo, setRedo] = useState<HistoryItem[]>([]);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const pageSurfaceRefs = useRef(new Map<string, HTMLDivElement>());
 
   const refresh = useCallback(async () => {
     const next = await loadNotebookBundle(notebookId);
@@ -86,6 +87,12 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
 
   const activePage = bundle?.pages.find((page) => page.id === activePageId) ?? null;
   const pageElements = useMemo(() => bundle?.elements.filter((element) => element.pageId === activePageId) ?? [], [activePageId, bundle?.elements]);
+  const pageElementsByPageId = useMemo(() => {
+    const groups = new Map<string, NotebookElement[]>();
+    (bundle?.elements ?? []).forEach((element) => groups.set(element.pageId, [...(groups.get(element.pageId) ?? []), element]));
+    return groups;
+  }, [bundle?.elements]);
+  const continuousMode = Boolean(bundle && bundle.pages.length > 1 && bundle.pages.every((page) => page.pageType !== "infinite"));
   const selectedElement = useMemo(() => pageElements.find((element) => element.id === selectedElementId) ?? null, [pageElements, selectedElementId]);
   const controlButtonClass = controlSize === "compact" ? "size-9" : controlSize === "large" ? "size-12" : "size-11";
   const controlIconSize = controlSize === "compact" ? 17 : controlSize === "large" ? 23 : 20;
@@ -108,10 +115,11 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
     setNewPageOpen(false);
   }
 
-  async function createElement(input: Omit<NotebookElement, "id" | "createdAt" | "updatedAt" | "deletedAt" | "userId" | "notebookId" | "pageId">) {
-    if (!activePage || !bundle) return;
+  async function createElement(input: Omit<NotebookElement, "id" | "createdAt" | "updatedAt" | "deletedAt" | "userId" | "notebookId" | "pageId">, pageId = activePage?.id) {
+    const targetPage = bundle?.pages.find((page) => page.id === pageId) ?? null;
+    if (!targetPage || !bundle) return;
     const element = await saveOfflineNotebookElement({
-      id: crypto.randomUUID(), pageId: activePage.id, notebookId, userId: bundle.notebook.userId,
+      id: crypto.randomUUID(), pageId: targetPage.id, notebookId, userId: bundle.notebook.userId,
       ...input, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), deletedAt: null
     });
     setHistory((current) => [...current.slice(-80), { kind: "create", element }]);
@@ -218,6 +226,12 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
     await refresh();
   }
 
+  function selectPage(pageId: string) {
+    setActivePageId(pageId);
+    setSelectedElementId(null);
+    if (continuousMode) pageSurfaceRefs.current.get(pageId)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   if (!bundle) return <div className="grid min-h-[60vh] place-items-center"><p className="text-slate-600">Carregando caderno...</p></div>;
 
   return (
@@ -231,7 +245,7 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
         </header>
 
         <div className="flex min-h-0 flex-1">
-          {!focusMode ? <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-white md:flex"><div className="flex items-center justify-between border-b border-border p-3"><span className="text-sm font-bold">Páginas</span><button className="toolbar-button" title="Nova página" onClick={() => setNewPageOpen(true)}><Plus size={19} /></button></div><div className="min-h-0 flex-1 overflow-y-auto p-3">{bundle.pages.map((page, index) => <button key={page.id} type="button" onClick={() => { setActivePageId(page.id); setSelectedElementId(null); }} className={`mb-3 w-full rounded-lg border p-2 text-left transition ${page.id === activePageId ? "border-primary bg-primary-50" : "border-border hover:bg-slate-50"}`}><div className={`mb-2 aspect-[3/4] w-full rounded border ${page.pageType === "infinite" ? "bg-slate-100" : page.backgroundType === "dark" ? "bg-slate-800" : "bg-white"}`} style={page.backgroundType === "grid" ? { backgroundImage: "linear-gradient(#dbe4f0 1px,transparent 1px),linear-gradient(90deg,#dbe4f0 1px,transparent 1px)", backgroundSize: "12px 12px" } : undefined}>{page.pageType === "pdf" ? <FileText className="m-3 text-red-500" size={20} /> : null}</div><span className="block truncate text-xs font-semibold">{index + 1}. {page.title}</span></button>)}</div></aside> : null}
+          {!focusMode ? <aside className="hidden w-64 shrink-0 flex-col border-r border-border bg-white md:flex"><div className="flex items-center justify-between border-b border-border p-3"><span className="text-sm font-bold">{continuousMode ? "Documento" : "Páginas"}</span><button className="toolbar-button" title="Nova página" onClick={() => setNewPageOpen(true)}><Plus size={19} /></button></div><div className="min-h-0 flex-1 overflow-y-auto p-3">{bundle.pages.map((page, index) => <button key={page.id} type="button" onClick={() => selectPage(page.id)} className={`mb-3 w-full rounded-lg border p-2 text-left transition ${page.id === activePageId ? "border-primary bg-primary-50" : "border-border hover:bg-slate-50"}`}><div className={`mb-2 aspect-[3/4] w-full rounded border ${page.pageType === "infinite" ? "bg-slate-100" : page.backgroundType === "dark" ? "bg-slate-800" : "bg-white"}`} style={page.backgroundType === "grid" ? { backgroundImage: "linear-gradient(#dbe4f0 1px,transparent 1px),linear-gradient(90deg,#dbe4f0 1px,transparent 1px)", backgroundSize: "12px 12px" } : undefined}>{page.pageType === "pdf" ? <FileText className="m-3 text-red-500" size={20} /> : null}</div><span className="block truncate text-xs font-semibold">{index + 1}. {page.title}</span></button>)}</div></aside> : null}
 
           <section className="relative flex min-w-0 flex-1 flex-col">
             <div className="flex min-h-14 items-center gap-1 overflow-x-auto border-b border-border bg-white px-2 py-1.5 md:justify-center">
@@ -249,12 +263,12 @@ export function NotebookEditor({ notebookId }: { notebookId: string }) {
               <input ref={imageInputRef} className="hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={handleImage} />
               <input ref={pdfInputRef} className="hidden" type="file" accept="application/pdf" onChange={handlePdf} />
             </div>
-            {activePage ? <NotebookCanvas page={activePage} elements={pageElements} files={bundle.files} tool={tool} shape={shape} color={color} width={strokeWidth} selectedElementId={selectedElementId} onCreateElement={createElement} onUpdateElement={updateElement} onDeleteElement={removeElement} onSelectElement={setSelectedElementId} onViewportChange={(viewport) => updateOfflineNotebookPage(activePage.id, { viewportX: viewport.x, viewportY: viewport.y, viewportZoom: viewport.zoom }).then(refresh)} /> : <div className="grid flex-1 place-items-center"><div className="text-center"><LibraryBig className="mx-auto text-primary" size={36} /><h2 className="mt-3 text-xl font-bold">Crie a primeira página</h2><button className="mt-4 rounded-lg bg-primary px-4 py-3 font-semibold text-white" onClick={() => setNewPageOpen(true)}>Nova página</button></div></div>}
+            {continuousMode ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-200/90 p-5 md:p-10"><div className="mx-auto flex max-w-[1080px] flex-col gap-8 pb-12">{bundle.pages.map((page) => <div key={page.id} ref={(node) => { if (node) pageSurfaceRefs.current.set(page.id, node); else pageSurfaceRefs.current.delete(page.id); }} className="scroll-mt-6"><NotebookCanvas page={page} elements={pageElementsByPageId.get(page.id) ?? []} files={bundle.files} tool={tool} shape={shape} color={color} width={strokeWidth} selectedElementId={selectedElementId} onCreateElement={createElement} onUpdateElement={updateElement} onDeleteElement={removeElement} onSelectElement={setSelectedElementId} onViewportChange={(viewport) => updateOfflineNotebookPage(page.id, { viewportX: viewport.x, viewportY: viewport.y, viewportZoom: viewport.zoom }).then(refresh)} embedded onActivate={() => setActivePageId(page.id)} /></div>)}</div></div> : activePage ? <NotebookCanvas page={activePage} elements={pageElements} files={bundle.files} tool={tool} shape={shape} color={color} width={strokeWidth} selectedElementId={selectedElementId} onCreateElement={createElement} onUpdateElement={updateElement} onDeleteElement={removeElement} onSelectElement={setSelectedElementId} onViewportChange={(viewport) => updateOfflineNotebookPage(activePage.id, { viewportX: viewport.x, viewportY: viewport.y, viewportZoom: viewport.zoom }).then(refresh)} /> : <div className="grid flex-1 place-items-center"><div className="text-center"><LibraryBig className="mx-auto text-primary" size={36} /><h2 className="mt-3 text-xl font-bold">Crie a primeira página</h2><button className="mt-4 rounded-lg bg-primary px-4 py-3 font-semibold text-white" onClick={() => setNewPageOpen(true)}>Nova página</button></div></div>}
           </section>
 
           {!focusMode ? <aside className="hidden w-60 shrink-0 border-l border-border bg-white xl:block"><div className="border-b border-border p-4"><p className="text-sm font-bold">Página atual</p><p className="mt-1 text-xs text-slate-500">{activePage ? `${activePage.pageType === "infinite" ? "Canvas infinito" : activePage.pageType.toUpperCase()} · ${activePage.backgroundType}` : ""}</p></div><div className="space-y-3 p-4"><button className="w-full rounded-lg border border-border px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => setNewPageOpen(true)}><Plus className="mr-2 inline" size={16} />Nova página</button>{activePage ? <><button className="w-full rounded-lg border border-border px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={async () => { const copy = await duplicateOfflineNotebookPage(activePage.id); await refresh(); if (copy) setActivePageId(copy.id); }}><Copy className="mr-2 inline" size={16} />Duplicar</button><div className="grid grid-cols-2 gap-2"><button className="rounded-lg border border-border py-2 text-slate-700 hover:bg-slate-50" onClick={() => movePage(activePage, -1)} title="Mover página para cima"><ChevronUp className="mx-auto" size={18} /></button><button className="rounded-lg border border-border py-2 text-slate-700 hover:bg-slate-50" onClick={() => movePage(activePage, 1)} title="Mover página para baixo"><ChevronDown className="mx-auto" size={18} /></button></div><button className="w-full rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-danger hover:bg-red-50" onClick={async () => { if (window.confirm("Excluir esta página?")) { await deleteOfflineNotebookPage(activePage.id); await refresh(); } }}><Trash2 className="mr-2 inline" size={16} />Excluir página</button></> : null}</div></aside> : null}
         </div>
-        {!focusMode ? <div className="flex min-h-14 items-center gap-2 border-t border-border bg-white px-3 md:hidden"><select aria-label="Página atual" className="min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-white px-2 text-sm font-semibold" value={activePageId ?? ""} onChange={(event) => { setActivePageId(event.target.value); setSelectedElementId(null); }}>{bundle.pages.map((page, index) => <option key={page.id} value={page.id}>{index + 1}. {page.title}</option>)}</select><button className="toolbar-button" title="Nova página" onClick={() => setNewPageOpen(true)}><Plus size={18} /></button><button className="toolbar-button" title="Modo foco" onClick={() => setFocusMode(true)}><Maximize2 size={18} /></button></div> : null}
+        {!focusMode ? <div className="flex min-h-14 items-center gap-2 border-t border-border bg-white px-3 md:hidden"><select aria-label="Página atual" className="min-h-11 min-w-0 flex-1 rounded-lg border border-border bg-white px-2 text-sm font-semibold" value={activePageId ?? ""} onChange={(event) => selectPage(event.target.value)}>{bundle.pages.map((page, index) => <option key={page.id} value={page.id}>{index + 1}. {page.title}</option>)}</select><button className="toolbar-button" title="Nova página" onClick={() => setNewPageOpen(true)}><Plus size={18} /></button><button className="toolbar-button" title="Modo foco" onClick={() => setFocusMode(true)}><Maximize2 size={18} /></button></div> : null}
       </div>
       {newPageOpen ? <NewNotebookPageDialog onClose={() => setNewPageOpen(false)} onCreate={createPage} /> : null}
     </div>
