@@ -1,6 +1,6 @@
 import type { AnswerKeyItem, NoticeScoreRule, QuestionResult, UserAnswer } from "@/types/domain";
 
-export interface CorrectionPolicy extends NoticeScoreRule {}
+export interface CorrectionPolicy extends Partial<NoticeScoreRule> {}
 
 export interface ScoreSummary {
   correctCount: number;
