@@ -16,7 +16,7 @@ export interface ScoreSummary {
   questionResults: Omit<QuestionResult, "id" | "examResultId" | "createdAt">[];
 }
 
-export const DEFAULT_CORRECTION_POLICY: CorrectionPolicy = {
+export const DEFAULT_CORRECTION_POLICY: Required<CorrectionPolicy> = {
   cancelledMode: "exclude_from_denominator",
   correctPoints: 1,
   incorrectPoints: 0,
