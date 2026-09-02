@@ -1215,7 +1215,7 @@ export async function createOfflineNotebookPage(input: {
     height: input.height,
     unit: input.unit,
     orientation: input.orientation,
-    backgroundType: input.backgroundType,
+    backgroundType: input.pageType === "infinite" ? "blank" : input.backgroundType,
     position,
     sourceType: input.sourceType ?? "blank",
     sourceFileId: input.sourceFileId ?? null,
@@ -1242,7 +1242,7 @@ export async function createOfflineNotebookPage(input: {
 export async function updateOfflineNotebookPage(pageId: string, patch: Partial<Pick<OfflineNotebookPage, "title" | "position" | "viewportX" | "viewportY" | "viewportZoom" | "backgroundType">>) {
   const current = await provalabDb.notebookPages.get(pageId);
   if (!current || current.deletedAt) return null;
-  const updated = { ...current, ...patch, updatedAt: new Date().toISOString(), syncStatus: "queued" as const };
+  const updated = { ...current, ...patch, backgroundType: current.pageType === "infinite" ? "blank" : patch.backgroundType ?? current.backgroundType, updatedAt: new Date().toISOString(), syncStatus: "queued" as const };
   await provalabDb.transaction("rw", provalabDb.notebookPages, provalabDb.syncQueue, async () => {
     await provalabDb.notebookPages.put(updated);
     await queueSync("notebook_page", updated.id, updated);

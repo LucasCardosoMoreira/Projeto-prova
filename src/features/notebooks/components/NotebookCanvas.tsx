@@ -49,6 +49,7 @@ export function NotebookCanvas({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const liveStrokeRef = useRef<StrokePayload | null>(null);
+  const eraserRef = useRef<{ pointerId: number; erasedIds: Set<string> } | null>(null);
   const panRef = useRef<{ x: number; y: number; cameraX: number; cameraY: number; scrollLeft: number; scrollTop: number } | null>(null);
   const touchPointersRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchRef = useRef<{ distance: number; zoom: number } | null>(null);
@@ -142,6 +143,15 @@ export function NotebookCanvas({
     setTextDraft(null);
   }
 
+  function eraseAt(point: { x: number; y: number }) {
+    const activeEraser = eraserRef.current;
+    if (!activeEraser) return;
+    const target = findStrokeAt(elements, point, isInfinite ? 44 / cameraRef.current.zoom : 0.035, activeEraser.erasedIds);
+    if (!target) return;
+    activeEraser.erasedIds.add(target.id);
+    onDeleteElement(target.id);
+  }
+
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     onActivate?.();
     if (embedded && tool === "hand") return;
@@ -152,6 +162,7 @@ export function NotebookCanvas({
         pinchRef.current = { distance: Math.hypot(first.x - second.x, first.y - second.y), zoom: cameraRef.current.zoom };
         panRef.current = null;
         liveStrokeRef.current = null;
+        eraserRef.current = null;
         drawStrokes();
         return;
       }
@@ -182,9 +193,9 @@ export function NotebookCanvas({
       return;
     }
     if (tool === "eraser") {
-      const point = getCanvasPoint(event);
-      const target = findStrokeAt(elements, point, isInfinite ? 44 / cameraRef.current.zoom : 0.035);
-      if (target) onDeleteElement(target.id);
+      eraserRef.current = { pointerId: event.pointerId, erasedIds: new Set() };
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      eraseAt(getCanvasPoint(event));
       return;
     }
     const point = getCanvasPoint(event);
@@ -213,6 +224,10 @@ export function NotebookCanvas({
       }
       return;
     }
+    if (eraserRef.current?.pointerId === event.pointerId) {
+      eraseAt(getCanvasPoint(event));
+      return;
+    }
     const live = liveStrokeRef.current;
     if (!live) return;
     live.points.push({ ...getCanvasPoint(event), pressure: event.pressure || 0.5, t: performance.now() });
@@ -233,6 +248,11 @@ export function NotebookCanvas({
     if (panRef.current) {
       panRef.current = null;
       onViewportChange(cameraRef.current);
+      return;
+    }
+    if (eraserRef.current?.pointerId === event.pointerId) {
+      eraserRef.current = null;
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
       return;
     }
     const live = liveStrokeRef.current;
@@ -279,8 +299,8 @@ export function NotebookCanvas({
     <div ref={viewportRef} className={embedded ? "relative mx-auto w-full max-w-[980px]" : `relative flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain ${isInfinite ? "bg-slate-200" : "bg-slate-200/90 p-6 md:p-10"}`} onWheel={handleWheel}>
       <div
         ref={hostRef}
-        className={`relative shrink-0 overflow-hidden shadow-[0_18px_46px_rgba(15,23,42,0.2)] ring-1 ring-slate-300 ${isInfinite ? "h-full w-full bg-white" : "w-full max-w-[980px] bg-white"}`}
-        style={isInfinite ? { touchAction: "none", backgroundColor: page.backgroundType === "dark" ? "#172033" : "#fff", backgroundImage: page.backgroundType === "ruled" ? "linear-gradient(to right, transparent 0, transparent 7.5%, #fb7185 7.5%, #fb7185 calc(7.5% + 1px), transparent calc(7.5% + 1px)), repeating-linear-gradient(to bottom, transparent 0, transparent 35px, #b7cce8 36px)" : page.backgroundType === "grid" ? "linear-gradient(#d7dfec 1px,transparent 1px),linear-gradient(90deg,#d7dfec 1px,transparent 1px)" : page.backgroundType === "dotted" ? "radial-gradient(#bac6d8 1px,transparent 1px)" : undefined, backgroundPosition: page.backgroundType === "ruled" ? "0 0, 0 28px" : undefined, backgroundSize: page.backgroundType === "grid" ? `${24 * camera.zoom}px ${24 * camera.zoom}px` : page.backgroundType === "dotted" ? `${18 * camera.zoom}px ${18 * camera.zoom}px` : undefined } : { touchAction: embedded && tool === "hand" ? "pan-y" : "none", aspectRatio: `${physicalAspect}`, ...pageBackgroundStyle(page.backgroundType), zoom: camera.zoom }}
+        className={`relative shrink-0 overflow-hidden shadow-[0_18px_46px_rgba(15,23,42,0.2)] ring-1 ring-slate-300 ${isInfinite ? "notebook-infinite-surface h-full w-full bg-white" : "w-full max-w-[980px] bg-white"}`}
+        style={isInfinite ? { touchAction: "none", backgroundColor: "#fff" } : { touchAction: embedded && tool === "hand" ? "pan-y" : "none", aspectRatio: `${physicalAspect}`, ...pageBackgroundStyle(page.backgroundType), zoom: camera.zoom }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -360,8 +380,9 @@ function positionStyle(value: { x: number; y: number; width?: number | null; hei
 
 function nextZIndex(elements: NotebookElement[]) { return elements.reduce((max, element) => Math.max(max, element.zIndex), 0) + 1; }
 
-function findStrokeAt(elements: NotebookElement[], point: { x: number; y: number }, threshold: number) {
+function findStrokeAt(elements: NotebookElement[], point: { x: number; y: number }, threshold: number, ignoredIds = new Set<string>()) {
   return elements.filter((element) => element.elementType === "stroke" || element.elementType === "highlight").reverse().find((element) => {
+    if (ignoredIds.has(element.id)) return false;
     const points = (element.payload as StrokePayload).points ?? [];
     return points.some((candidate) => Math.hypot(candidate.x - point.x, candidate.y - point.y) <= threshold);
   });

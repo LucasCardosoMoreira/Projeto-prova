@@ -49,10 +49,10 @@ export function pageBackgroundStyle(background: NotebookPageBackground): CSSProp
   if (background === "ruled") {
     return {
       backgroundColor: "#fff",
-      backgroundImage: "linear-gradient(to right, transparent 0, transparent 7.5%, #fb7185 7.5%, #fb7185 calc(7.5% + 1px), transparent calc(7.5% + 1px)), linear-gradient(to bottom, transparent calc(100% - 1px), #b7cce8 calc(100% - 1px))",
-      backgroundSize: "100% 100%, 100% 3.75%",
-      backgroundPosition: "0 0, 0 3.5%",
-      backgroundRepeat: "no-repeat, repeat-y"
+      backgroundImage: "linear-gradient(to right, transparent 0, transparent 7.5%, #fb7185 7.5%, #fb7185 calc(7.5% + 1px), transparent calc(7.5% + 1px)), repeating-linear-gradient(to bottom, transparent 0, transparent 31px, #a9bfdc 31px, #a9bfdc 33px)",
+      backgroundSize: "100% 100%, 100% 33px",
+      backgroundPosition: "0 0, 0 28px",
+      backgroundRepeat: "no-repeat, repeat"
     };
   }
   if (background === "grid") {
