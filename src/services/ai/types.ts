@@ -51,9 +51,13 @@ export function getConfiguredAIProviders(): ConfiguredAIProvider[] {
 
   if (geminiKey) {
     const { GeminiProvider } = require("./gemini-provider");
+    const configuredGeminiModel = process.env.GEMINI_MODEL || process.env.AI_MODEL;
+    const geminiModel = !configuredGeminiModel || configuredGeminiModel === "gemini-2.5-flash"
+      ? "gemini-3.6-flash"
+      : configuredGeminiModel;
     configured.push({
       name: "gemini",
-      provider: new GeminiProvider(geminiKey, process.env.GEMINI_MODEL || process.env.AI_MODEL || "gemini-2.5-flash")
+      provider: new GeminiProvider(geminiKey, geminiModel)
     });
   }
 

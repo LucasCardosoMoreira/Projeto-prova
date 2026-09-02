@@ -58,6 +58,8 @@ function stripQuestionHeading(value: string) {
 function stripTrailingLeak(value: string) {
   return value
     .split(/(?:\n|\s{2,})[\u25ac\u25a0\u25a1\-\u2013\u2014]*\s*(?:QUEST\S{0,3}|Q\.)\s*\d{1,3}\b/i)[0]
+    .split(/\bT[ÉE]CNICO\s+JUDICI[ÁA]RIO\s*-\s*[ÁA]REA\b/i)[0]
+    .split(/\bTRIBUNAL\s+REGIONAL\s+FEDERAL\b.*?\bINSTITUTO\s+AOCP\b/i)[0]
     .split(/\bRASCUNHO\b/i)[0]
     .split(/\bPROVA\s+DISCURSIVA\b/i)[0]
     .trim();
@@ -165,6 +167,9 @@ export function inferQuestionClassification(questionNumber: number, text: string
 }
 
 function classifyByRules(source: string): Omit<QuestionClassification, "questionNumber"> {
+  if (/\b(estrutura anal[ií]tica do projeto|gr[aá]fico de gantt|caminho cr[ií]tico|gest[aã]o de projetos?)\b/.test(source)) {
+    return classification("Gestão de Projetos", "Planejamento de Projetos", "EAP, cronograma e caminho crítico", 0.8);
+  }
   if (/\b(scrum|product owner|scrum master|sprint|product backlog)\b/.test(source)) {
     return classification("Gestão de Projetos", "Métodos Ágeis", "Scrum", 0.84);
   }
@@ -201,8 +206,11 @@ function classifyByRules(source: string): Omit<QuestionClassification, "question
   if (/\b(estatuto da crian[cç]a|eca|adolescente|lei 8\.069)\b/.test(source)) {
     return classification("Legislação", "Estatuto da Criança e do Adolescente", null, 0.72);
   }
-  if (/\b(porcentagem|probabilidade|equa[cç][aã]o|fun[cç][aã]o|geometria|raz[aã]o|propor[cç][aã]o)\b/.test(source)) {
-    return classification("Matemática", "Raciocínio Matemático", null, 0.67);
+  if (/\b(meio ambiente|sustentabilidade|ecologicamente equilibrado|ecossistemas?|patrim[oô]nio gen[eé]tico)\b/.test(source)) {
+    return classification("Sustentabilidade", "Proteção do Meio Ambiente", null, 0.76);
+  }
+  if (/\b(pessoa com defici[eê]ncia|acessibilidade|curatela|barreiras? de acessibilidade)\b/.test(source)) {
+    return classification("Direitos Humanos e Acessibilidade", "Estatuto da Pessoa com Deficiência", null, 0.78);
   }
   if (/\b(ortografi|acentua[cç][aã]o|grafia|acordo ortogr[aá]fico)\b/.test(source)) {
     return classification("Língua Portuguesa", "Ortografia e Acentuação", null, 0.76);
@@ -212,6 +220,12 @@ function classifyByRules(source: string): Omit<QuestionClassification, "question
   }
   if (/\b(texto|autor|sentido|interpreta[cç][aã]o|inferir|ideia principal|charge|tirinha)\b/.test(source)) {
     return classification("Língua Portuguesa", "Interpretação de Texto", null, 0.65);
+  }
+  if (/\b(porcentagem|probabilidade|equa[cç][aã]o|fun[cç][aã]o|geometria|propor[cç][aã]o|fra[cç][aã]o|m[eé]dia aritm[eé]tica|raz[aã]o entre)\b/.test(source)) {
+    return classification("Matemática", "Raciocínio Matemático", null, 0.67);
+  }
+  if (/\b(apenas uma (?:afirma[cç][aã]o|assertiva).{0,30}verdadeira|proposi[cç][oõ]es? l[oó]gicas?|nega[cç][aã]o l[oó]gica)\b/.test(source)) {
+    return classification("Raciocínio Lógico", "Lógica Proposicional", null, 0.7);
   }
   if (/\b(educa[cç][aã]o|aprendizagem|curr[ií]culo|did[aá]tica|pedagog)\b/.test(source)) {
     return classification("Conhecimentos Pedagógicos", "Fundamentos da Educação", null, 0.62);

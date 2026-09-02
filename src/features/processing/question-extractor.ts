@@ -12,7 +12,7 @@ export interface ExtractedQuestion {
 // ausência de marcador da questão.
 const QUESTION_MARKER = /(?:^|\n)\s*[\u25ac\u25a0\u25a1\-\u2013\u2014]*\s*(?:quest(?:[aã\uFFFD])o|q\.)\s*(\d{1,3})\s*(?:[-.:\u25ac\u25a0\u25a1]|\u2013)*/gim;
 const CEBRASPE_ITEM_MARKER = /(?:^|\n)\s*(\d{1,3})\s+(?=[A-Z\u00C0-\u00DC])/gm;
-const NUMBERED_QUESTION_MARKER = /(?:^|\n)[ \t]*(\d{1,3})(?:[ \t]*[.)\-:\u2013][ \t]+|[ \t]*(?=\n))/gm;
+const NUMBERED_QUESTION_MARKER = /(?:^|\n)[ \t]*(\d{1,3})(?:[ \t]*[.)\-:\u2013][ \t]+|[ \t]+(?=[A-Z\u00C0-\u00DC])|[ \t]*(?=\n))/gm;
 
 function collectOptionMarkers(source: string) {
   return Array.from(source.matchAll(/(?:^|\n|[ \t])\(?([A-E])\)[ \t]+/gi)).map((match) => match[1].toUpperCase());
