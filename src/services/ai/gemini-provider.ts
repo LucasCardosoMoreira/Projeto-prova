@@ -196,9 +196,9 @@ ${input.text}`;
       confidence: number;
     }>
   > {
-    const prompt = `Classifique cada questão de concurso público por matéria, assunto e subassunto.
-Cada item já foi isolado e contém, quando disponíveis, as seções "Texto associado", "Enunciado" e alternativas A-E. Use somente o conteúdo do próprio item. Não transfira texto, matéria ou assunto de uma questão para outra.
-Devolva exatamente um resultado para cada questionNumber recebido, mantendo os mesmos números e sem duplicatas. Prefira nomes curriculares específicos e consistentes, como "Língua Portuguesa" + "Interpretação de Texto", "Direito Administrativo" + "Atos Administrativos" ou "Banco de Dados" + "SQL". Não use rótulos vagos como "Outros" quando o tema puder ser reconhecido.
+    const prompt = `Atue como especialista na taxonomia de conteúdos de concursos públicos brasileiros. Classifique cada questão pela MATÉRIA efetivamente cobrada, pelo ASSUNTO central necessário para resolvê-la e por um SUBASSUNTO objetivo quando houver.
+Cada item já foi isolado e contém, quando disponíveis, as seções "Texto associado", "Enunciado" e alternativas A-E. Analise enunciado e alternativas em conjunto. Ignore cabeçalhos, nome do órgão, banca, número da página, rodapés e referências editoriais. Nunca transfira texto, matéria ou assunto de uma questão para outra.
+Devolva exatamente um resultado para cada questionNumber recebido, mantendo os mesmos números e sem duplicatas. Use uma taxonomia curricular específica e consistente. Exemplos: "Língua Portuguesa" / "Interpretação de Texto"; "Administração Geral" / "Planejamento Estratégico" / "Matriz SWOT"; "Administração Financeira e Orçamentária" / "Créditos Adicionais"; "Direito Penal" / "Crimes contra a Administração Pública"; "Gestão de Projetos" / "Scrum"; "Banco de Dados" / "SQL". Não use "Outros", "Conhecimentos Gerais", "Conteúdo a confirmar" ou "Em classificação" quando o tema puder ser reconhecido.
 O caractere "�" pode substituir um acento; use o contexto para reconhecer o texto, sem inventar conteúdo ausente.
 Retorne estritamente um array JSON:
 [

@@ -10,24 +10,35 @@ export interface ExtractedQuestion {
 // Alguns PDFs têm o mapa de fontes incompleto e PDF.js devolve "QUEST�O".
 // O caractere de substituição é tratado como um acento desconhecido, não como
 // ausência de marcador da questão.
-const QUESTION_MARKER = /(?:^|\n)\s*(?:quest(?:[aã\uFFFD])o|q\.)\s*(\d{1,3})\s*(?:[-.:]|\u2013)?/gim;
+const QUESTION_MARKER = /(?:^|\n)\s*[\u25ac\u25a0\u25a1\-\u2013\u2014]*\s*(?:quest(?:[aã\uFFFD])o|q\.)\s*(\d{1,3})\s*(?:[-.:\u25ac\u25a0\u25a1]|\u2013)*/gim;
 const CEBRASPE_ITEM_MARKER = /(?:^|\n)\s*(\d{1,3})\s+(?=[A-Z\u00C0-\u00DC])/gm;
+const NUMBERED_QUESTION_MARKER = /(?:^|\n)[ \t]*(\d{1,3})(?:[ \t]*[.)\-:\u2013][ \t]+|[ \t]*(?=\n))/gm;
+
+function collectOptionMarkers(source: string) {
+  return Array.from(source.matchAll(/(?:^|\n|[ \t])\(?([A-E])\)[ \t]+/gi)).map((match) => match[1].toUpperCase());
+}
 
 export function findNumberedObjectiveQuestionMarkers(source: string, maxQuestionNumber = 300) {
-  const candidates = Array.from(source.matchAll(/(?:^|\n)\s*(\d{1,3})\s*(?=\n|$)/gm)).map((match) => ({
+  const candidates = Array.from(source.matchAll(NUMBERED_QUESTION_MARKER)).map((match) => ({
     number: Number(match[1]),
     start: match.index ?? 0
   }));
 
-  return candidates.filter((candidate, index) => {
+  const valid = candidates.filter((candidate, index) => {
     if (candidate.number < 1 || candidate.number > maxQuestionNumber) return false;
-    const end = candidates[index + 1]?.start ?? source.length;
+    const nextSequential = candidates.slice(index + 1).find((item) => item.number === candidate.number + 1);
+    const end = nextSequential?.start ?? source.length;
     const block = source.slice(candidate.start, end);
-    const optionLabels = new Set(
-      Array.from(block.matchAll(/\(\s*([A-E])\s*\)/gi)).map((match) => match[1].toUpperCase())
-    );
-    return optionLabels.size >= 3;
+    const optionMarkers = collectOptionMarkers(block);
+    const optionLabels = new Set(optionMarkers);
+    return optionLabels.size >= 3 && optionMarkers.length <= 6 && block.trim().length >= 80;
   });
+
+  const bestByNumber = new Map<number, { number: number; start: number }>();
+  for (const candidate of valid) {
+    if (!bestByNumber.has(candidate.number)) bestByNumber.set(candidate.number, candidate);
+  }
+  return [...bestByNumber.values()].sort((a, b) => a.start - b.start);
 }
 
 /**
@@ -55,7 +66,7 @@ export function extractQuestionsFromPdf(document: ExtractedPdfDocument, expected
     if (pageStart) matches.push({ number, start: match.index ?? 0, pageStart });
   }
 
-  if (!isCebraspe && matches.length < Math.min(5, expectedCount)) {
+  if (!isCebraspe) {
     for (const markerMatch of findNumberedObjectiveQuestionMarkers(source, expectedCount)) {
       if (matches.some((item) => item.number === markerMatch.number)) continue;
       const pageStart = pageOffsets.find((page) => markerMatch.start >= page.start && markerMatch.start < page.end)?.pageNumber;

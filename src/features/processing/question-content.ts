@@ -28,22 +28,38 @@ function cleanImportedText(value: string) {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " ")
     .replace(/[\u25a0\u25a1]{2,}/g, " ")
     .replace(/\uFFFD/g, "")
+    .split("\n")
+    .filter((line) => !isPageFurniture(line))
+    .join("\n")
     .replace(/[ \t]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
+function isPageFurniture(line: string) {
+  const normalized = line.trim();
+  if (!normalized || normalized.length > 190) return false;
+  return (
+    /\bp[aá]gina\s+\d+\b/i.test(normalized) ||
+    /confidencial\s+at[eé]\s+o\s+momento/i.test(normalized) ||
+    /\binstituto\s+aocp\b/i.test(normalized) ||
+    /^ufg\/?cs\s+concurso\s+p[uú]blico/i.test(normalized) ||
+    /_(?:m[eé]dio|superior)$/i.test(normalized)
+  );
+}
+
 function stripQuestionHeading(value: string) {
   return value
-    .replace(/^\s*(?:QUEST\S{0,3}|Q\.)\s*\d{1,3}\s*[:.\-\u2013]?\s*/i, "")
+    .replace(/^\s*[\u25ac\u25a0\u25a1\-\u2013\u2014]*\s*(?:(?:QUEST\S{0,3}|Q\.)\s*)?\d{1,3}\s*(?:[:.\-\u2013]|[\u25ac\u25a0\u25a1]+)?\s*/i, "")
     .trim();
 }
 
 function stripTrailingLeak(value: string) {
   return value
-    .split(/(?:\n|\s{2,})(?:QUEST\S{0,3}|Q\.)\s*\d{1,3}\b/i)[0]
+    .split(/(?:\n|\s{2,})[\u25ac\u25a0\u25a1\-\u2013\u2014]*\s*(?:QUEST\S{0,3}|Q\.)\s*\d{1,3}\b/i)[0]
     .split(/\bRASCUNHO\b/i)[0]
+    .split(/\bPROVA\s+DISCURSIVA\b/i)[0]
     .trim();
 }
 
@@ -127,7 +143,11 @@ export function buildQuestionAnalysisText(text: string) {
 }
 
 export function needsQuestionContentRepair(text: string) {
-  const labels = collectOptionMarkers(cleanImportedText(text)).map((marker) => marker.label);
+  const cleaned = cleanImportedText(text);
+  if (cleaned.length < 80) return true;
+  const content = structureQuestionContent(cleaned);
+  if (content.statement.length < 20 || content.options.length < 3) return true;
+  const labels = collectOptionMarkers(cleaned).map((marker) => marker.label);
   return OPTION_LABELS.some((label) => labels.filter((item) => item === label).length > 1);
 }
 
@@ -145,6 +165,24 @@ export function inferQuestionClassification(questionNumber: number, text: string
 }
 
 function classifyByRules(source: string): Omit<QuestionClassification, "questionNumber"> {
+  if (/\b(scrum|product owner|scrum master|sprint|product backlog)\b/.test(source)) {
+    return classification("Gestão de Projetos", "Métodos Ágeis", "Scrum", 0.84);
+  }
+  if (/\b(matriz swot|pontos? fracos?|pontos? fortes?|oportunidades|amea[cç]as|planejamento estrat[eé]gico)\b/.test(source)) {
+    return classification("Administração Geral", "Planejamento Estratégico", "Matriz SWOT", 0.82);
+  }
+  if (/\b(diagrama de ishikawa|diagrama de pareto|histograma|gest[aã]o da qualidade|controle estat[ií]stico de processo)\b/.test(source)) {
+    return classification("Administração Geral", "Gestão da Qualidade", "Ferramentas da Qualidade", 0.82);
+  }
+  if (/\b(lideran[cç]a transacional|lideran[cç]a transformacional|teoria dos dois fatores|hawthorne|teoria cl[aá]ssica|teorias administrativas)\b/.test(source)) {
+    return classification("Administração Geral", /lideran[cç]a/.test(source) ? "Liderança" : "Teorias da Administração", null, 0.8);
+  }
+  if (/\b(lei or[cç]ament[aá]ria anual|cr[eé]ditos? adicionais?|receitas? correntes?|despesas? de custeio|lei n?[ºo]?\s*4\.320|responsabilidade fiscal|princ[ií]pio or[cç]ament[aá]rio)\b/.test(source)) {
+    return classification("Administração Financeira e Orçamentária", "Orçamento Público", null, 0.8);
+  }
+  if (/\b(c[oó]digo penal|crime|imputabilidade penal|medidas? de seguran[cç]a|peculato|administra[cç][aã]o da justi[cç]a)\b/.test(source)) {
+    return classification("Direito Penal", "Parte Geral e Crimes em Espécie", null, 0.76);
+  }
   if (/\b(sql|banco de dados|sgbd|consulta|tabela|chave prim[aá]ria|normaliza[cç][aã]o)\b/.test(source)) {
     return classification("Banco de Dados", /\bsql\b/.test(source) ? "SQL" : "Modelagem de Dados", null, 0.72);
   }

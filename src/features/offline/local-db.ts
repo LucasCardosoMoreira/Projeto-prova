@@ -21,6 +21,7 @@ import type {
 } from "@/types/domain";
 import { calculateSha256 } from "@/utils/files";
 import { scoreAttempt } from "@/features/scoring/scoring";
+import { buildQuestionAnalysisText, inferQuestionClassification } from "@/features/processing/question-content";
 
 const LOCAL_OWNER_KEY = "localOwnerId";
 
@@ -617,19 +618,36 @@ export async function saveReprocessedQuestionTexts(
   examId: string,
   questions: Array<{ number: number; pageStart: number; pageEnd: number; text: string }>
 ) {
-  const extractedByNumber = new Map(questions.map((question) => [question.number, question]));
   const analyses = await provalabDb.questionAnalyses.where("examId").equals(examId).toArray();
-  const updated = analyses.flatMap((analysis) => {
-    const extracted = extractedByNumber.get(analysis.questionNumber);
-    if (!extracted || extracted.text === analysis.textContent) return [];
+  const existingByNumber = new Map(analyses.map((analysis) => [analysis.questionNumber, analysis]));
+  const now = new Date().toISOString();
+  const updated: OfflineQuestionAnalysis[] = questions.map((question) => {
+    const existing = existingByNumber.get(question.number);
+    const localClassification = inferQuestionClassification(
+      question.number,
+      buildQuestionAnalysisText(question.text)
+    );
+    const keepTrustedClassification = existing?.classificationSource === "ai" &&
+      (existing.classificationConfidence ?? 0) >= 0.5;
+    const trustedExisting = keepTrustedClassification ? existing : null;
 
-    return [{
-      ...analysis,
-      pageStart: extracted.pageStart,
-      pageEnd: extracted.pageEnd,
-      textContent: extracted.text,
+    return {
+      id: existing?.id ?? crypto.randomUUID(),
+      examId,
+      questionNumber: question.number,
+      pageStart: question.pageStart,
+      pageEnd: question.pageEnd,
+      textContent: question.text,
+      discipline: trustedExisting?.discipline ?? localClassification.discipline,
+      topic: trustedExisting ? trustedExisting.topic : localClassification.topic,
+      subtopic: trustedExisting ? trustedExisting.subtopic : localClassification.subtopic,
+      classificationConfidence: trustedExisting
+        ? trustedExisting.classificationConfidence
+        : localClassification.confidence,
+      classificationSource: trustedExisting ? "ai" : "local",
+      createdAt: existing?.createdAt ?? now,
       syncStatus: "queued" as const
-    }];
+    };
   });
 
   if (!updated.length) return [];

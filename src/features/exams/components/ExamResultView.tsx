@@ -139,7 +139,10 @@ export function ExamResultView({ examId }: ExamResultViewProps) {
         loaded = initialBundle;
 
         try {
-          if (loaded.questionAnalyses.some((question) => needsQuestionContentRepair(question.textContent))) {
+          if (
+            loaded.questionAnalyses.length < loaded.exam.questionCount ||
+            loaded.questionAnalyses.some((question) => needsQuestionContentRepair(question.textContent))
+          ) {
             const examFile = await loadExamPdfForQuestionRepair(examId);
             if (examFile?.blob) {
               const file = new File([examFile.blob], examFile.originalName, { type: examFile.mimeType });
