@@ -1,10 +1,11 @@
-import type { AnswerKeyItem, ExamMetadataDraft, ProcessingStep, QuestionAnalysis } from "@/types/domain";
+import type { AnswerKeyItem, ExamMetadataDraft, NoticeContext, ProcessingStep, QuestionAnalysis } from "@/types/domain";
 import { inferExamMetadataFromFileName } from "@/utils/files";
 import { extractPdfText, renderPdfPageImages, type ExtractedPdfDocument } from "./pdf-extractor";
 import { detectExamFromPdf, type DetectionResult } from "./exam-detector";
 import { extractAnswerKeyFromPdf, type ExtractedAnswerKey } from "./answer-key-extractor";
 import { extractQuestionsFromPdf } from "./question-extractor";
 import { buildQuestionAnalysisText, inferQuestionClassification } from "./question-content";
+import { extractNoticeContext } from "./notice-extractor";
 import {
   reconcileObjectiveQuestionCount,
   validateDeterministicImport,
@@ -34,6 +35,7 @@ export interface ProcessedExamPipelineResult {
   detection: DetectionResult;
   extractedKey: ExtractedAnswerKey;
   questionAnalyses: QuestionAnalysis[];
+  noticeContext: NoticeContext;
   validation: DeterministicImportValidation;
   stepLogs: string[];
 }
@@ -92,6 +94,7 @@ function mergeMetadataSafely(
 export async function processExamFiles(
   examFile: File,
   answerKeyFile: File,
+  noticeFile: File,
   onProgress?: (step: ProcessingStep, progress: number, label: string) => void
 ): Promise<ProcessedExamPipelineResult> {
   const stepLogs: string[] = [];
@@ -102,19 +105,29 @@ export async function processExamFiles(
 
   let examDoc: ExtractedPdfDocument;
   let answerKeyDoc: ExtractedPdfDocument;
+  let noticeDoc: ExtractedPdfDocument;
 
   try {
-    const [eDoc, aDoc] = await Promise.all([
+    const [eDoc, aDoc, nDoc] = await Promise.all([
       extractPdfText(examFile),
-      extractPdfText(answerKeyFile)
+      extractPdfText(answerKeyFile),
+      extractPdfText(noticeFile)
     ]);
     examDoc = eDoc;
     answerKeyDoc = aDoc;
-    stepLogs.push(`Texto extraído: ${examDoc.numPages} páginas da prova, ${answerKeyDoc.numPages} do gabarito`);
+    noticeDoc = nDoc;
+    stepLogs.push(`Texto extraído: ${examDoc.numPages} páginas da prova, ${answerKeyDoc.numPages} do gabarito e ${noticeDoc.numPages} do edital`);
   } catch (error) {
     stepLogs.push("Aviso: Falha na extração de texto do PDF, usando fallback por nome");
     examDoc = { numPages: 1, fullText: "", textQuality: { score: 0, reliable: false }, pages: [] };
     answerKeyDoc = { numPages: 1, fullText: "", textQuality: { score: 0, reliable: false }, pages: [] };
+    noticeDoc = { numPages: 1, fullText: "", textQuality: { score: 0, reliable: false }, pages: [] };
+  }
+
+  const noticeContext = extractNoticeContext(noticeDoc.fullText);
+  stepLogs.push(noticeContext.summary);
+  if (noticeContext.classificationHints.length) {
+    stepLogs.push(`Edital: conteúdos usados como contexto de classificação (${noticeContext.classificationHints.join(", ")})`);
   }
 
   const nativeTextReliable = examDoc.textQuality?.reliable ?? true;
@@ -235,6 +248,7 @@ export async function processExamFiles(
         answerFormat: detection.answerFormat,
         versionHint: detection.detectedVersion,
         positionHint: detection.metadata.positionName,
+        classificationContext: [noticeContext.summary, ...noticeContext.classificationHints].join(" | "),
         pageImages,
         questions: extractedQuestions.map((question) => ({
           number: question.number,
@@ -296,6 +310,7 @@ export async function processExamFiles(
           detection,
           extractedKey,
           questionAnalyses,
+          noticeContext,
           validation,
           stepLogs
         };
@@ -316,6 +331,7 @@ export async function processExamFiles(
     detection,
     extractedKey,
     questionAnalyses,
+    noticeContext,
     validation,
     stepLogs
   };

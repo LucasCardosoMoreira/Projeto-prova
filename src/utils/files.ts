@@ -2,6 +2,7 @@ import type { ExamMetadataDraft } from "@/types/domain";
 
 export const EXAM_PDF_MAX_BYTES = 50 * 1024 * 1024;
 export const ANSWER_KEY_PDF_MAX_BYTES = 10 * 1024 * 1024;
+export const NOTICE_PDF_MAX_BYTES = 25 * 1024 * 1024;
 
 export function formatBytes(bytes: number) {
   if (bytes === 0) return "0 B";

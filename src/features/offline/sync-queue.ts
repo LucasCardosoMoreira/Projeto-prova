@@ -1,6 +1,7 @@
 "use client";
 
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { createDefaultNoticeContext } from "@/features/processing/notice-extractor";
 import {
   provalabDb,
   type OfflineAnnotationPage,
@@ -211,6 +212,7 @@ async function pullCloudState(): Promise<{ pulled: number; downloadedFiles: numb
     examBoardId: exam.exam_board_id,
     questionCount: exam.question_count,
     discursiveQuestionCount: exam.discursive_question_count ?? 0,
+    noticeContext: normalizeNoticeContext(exam.notice_context),
     status: exam.status,
     createdAt: exam.created_at,
     updatedAt: exam.updated_at,
@@ -262,7 +264,13 @@ async function pullCloudState(): Promise<{ pulled: number; downloadedFiles: numb
   const syncedResults = (resultsResult.data ?? []).filter((result) => shouldWrite("result", result.id)).map((result) => ({
     id: result.id, attemptId: result.attempt_id, examId: result.exam_id, userId: result.user_id, correctCount: result.correct_count,
     incorrectCount: result.incorrect_count, blankCount: result.blank_count, cancelledCount: result.cancelled_count,
-    scorePercentage: Number(result.score_percentage), createdAt: result.created_at, syncStatus: "synced" as const
+    scorePercentage: Number(result.score_percentage),
+    scoreValue: result.score_value === null || result.score_value === undefined ? undefined : Number(result.score_value),
+    scoreMaximum: result.score_maximum === null || result.score_maximum === undefined ? null : Number(result.score_maximum),
+    minimumScore: result.minimum_score === null || result.minimum_score === undefined ? null : Number(result.minimum_score),
+    approvalStatus: result.approval_status ?? undefined,
+    createdAt: result.created_at,
+    syncStatus: "synced" as const
   })) as OfflineExamResult[];
   const syncedQuestionResults = (questionResultsResult.data ?? []).map((result) => {
     const examResult = (resultsResult.data ?? []).find((entry) => entry.id === result.exam_result_id);
@@ -344,6 +352,7 @@ async function pushItem(entity: string, payload: unknown, userId: string) {
       year: exam.year,
       question_count: exam.questionCount,
       discursive_question_count: exam.discursiveQuestionCount ?? 0,
+      notice_context: normalizeNoticeContext(exam.noticeContext),
       status: exam.status,
       started_at: exam.startedAt,
       finished_at: exam.finishedAt,
@@ -361,7 +370,7 @@ async function pushItem(entity: string, payload: unknown, userId: string) {
     const file = await provalabDb.examFiles.get(queuedFile.id);
     if (!file?.blob) return false;
 
-    const storagePath = `${userId}/${file.examId}/${file.fileType === "exam_pdf" ? "exam.pdf" : "answer-key.pdf"}`;
+    const storagePath = `${userId}/${file.examId}/${storageFileName(file.fileType)}`;
     const upload = await supabase.storage.from(file.storageBucket).upload(storagePath, file.blob, {
       contentType: file.mimeType,
       upsert: true
@@ -540,7 +549,11 @@ async function pushItem(entity: string, payload: unknown, userId: string) {
         incorrect_count: payloadShape.result.incorrectCount,
         blank_count: payloadShape.result.blankCount,
         cancelled_count: payloadShape.result.cancelledCount,
-        score_percentage: payloadShape.result.scorePercentage
+        score_percentage: payloadShape.result.scorePercentage,
+        score_value: payloadShape.result.scoreValue ?? null,
+        score_maximum: payloadShape.result.scoreMaximum ?? null,
+        minimum_score: payloadShape.result.minimumScore ?? null,
+        approval_status: payloadShape.result.approvalStatus ?? null
       },
       { onConflict: "attempt_id" }
     );
@@ -614,4 +627,18 @@ async function pushItem(entity: string, payload: unknown, userId: string) {
   }
 
   return false;
+}
+
+function storageFileName(fileType: OfflineExamFile["fileType"]) {
+  if (fileType === "exam_pdf") return "exam.pdf";
+  if (fileType === "answer_key_pdf") return "answer-key.pdf";
+  if (fileType === "notice_pdf") return "edital.pdf";
+  return `${fileType}.bin`;
+}
+
+function normalizeNoticeContext(value: unknown) {
+  if (!value || typeof value !== "object" || !("scoreRule" in value)) {
+    return createDefaultNoticeContext();
+  }
+  return value as NonNullable<OfflineExam["noticeContext"]>;
 }

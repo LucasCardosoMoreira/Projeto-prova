@@ -27,6 +27,7 @@ export async function POST(request: Request) {
       answerFormat?: AnswerFormat;
       versionHint?: string | null;
       positionHint?: string | null;
+      classificationContext?: string;
       questions?: Array<{ number: number; text: string }>;
       pageImages?: AiPageImage[];
     };
@@ -67,7 +68,10 @@ export async function POST(request: Request) {
             )
           : [];
         const questionClassifications = chunks.length
-          ? (await Promise.all(chunks.map((questions) => provider.classifyQuestionsBatch({ questions })))).flat()
+          ? (await Promise.all(chunks.map((questions) => provider.classifyQuestionsBatch({
+              questions,
+              curriculumContext: body.classificationContext?.slice(0, 2200)
+            })))).flat()
           : null;
         return { provider: name, metadata, answerKeyItems, questionClassifications, error: null };
       } catch (error) {

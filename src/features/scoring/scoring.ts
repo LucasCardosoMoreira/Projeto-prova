@@ -1,8 +1,6 @@
-import type { AnswerKeyItem, QuestionResult, UserAnswer } from "@/types/domain";
+import type { AnswerKeyItem, NoticeScoreRule, QuestionResult, UserAnswer } from "@/types/domain";
 
-export interface CorrectionPolicy {
-  cancelledMode: "exclude_from_denominator" | "count_as_correct";
-}
+export interface CorrectionPolicy extends NoticeScoreRule {}
 
 export interface ScoreSummary {
   correctCount: number;
@@ -11,11 +9,21 @@ export interface ScoreSummary {
   cancelledCount: number;
   denominator: number;
   scorePercentage: number;
+  scoreValue: number;
+  scoreMaximum: number | null;
+  minimumScore: number | null;
+  approvalStatus: "approved" | "below_cutoff" | "not_applicable";
   questionResults: Omit<QuestionResult, "id" | "examResultId" | "createdAt">[];
 }
 
 export const DEFAULT_CORRECTION_POLICY: CorrectionPolicy = {
-  cancelledMode: "exclude_from_denominator"
+  cancelledMode: "exclude_from_denominator",
+  correctPoints: 1,
+  incorrectPoints: 0,
+  blankPoints: 0,
+  maxScore: null,
+  minimumScore: null,
+  minimumPercentage: null
 };
 
 export function scoreAttempt(
@@ -23,6 +31,7 @@ export function scoreAttempt(
   answerKeyItems: Pick<AnswerKeyItem, "questionNumber" | "correctAnswer" | "status">[],
   policy: CorrectionPolicy = DEFAULT_CORRECTION_POLICY
 ): ScoreSummary {
+  const effectivePolicy = { ...DEFAULT_CORRECTION_POLICY, ...policy };
   const answerByQuestion = new Map(answers.map((answer) => [answer.questionNumber, answer]));
   const orderedKeys = [...answerKeyItems].sort((a, b) => a.questionNumber - b.questionNumber);
   const gradableKeys = orderedKeys.filter((key) => key.status !== "unknown");
@@ -31,6 +40,7 @@ export function scoreAttempt(
   let incorrectCount = 0;
   let blankCount = 0;
   let cancelledCount = 0;
+  let scoreValue = 0;
 
   const questionResults = gradableKeys.map((key) => {
     const userAnswer = normalizeAnswer(answerByQuestion.get(key.questionNumber)?.selectedAnswer ?? null);
@@ -38,7 +48,10 @@ export function scoreAttempt(
 
     if (key.status === "cancelled") {
       cancelledCount += 1;
-      if (policy.cancelledMode === "count_as_correct") correctCount += 1;
+      if (effectivePolicy.cancelledMode === "count_as_correct") {
+        correctCount += 1;
+        scoreValue += effectivePolicy.correctPoints;
+      }
 
       return {
         questionNumber: key.questionNumber,
@@ -50,6 +63,7 @@ export function scoreAttempt(
 
     if (!userAnswer) {
       blankCount += 1;
+      scoreValue += effectivePolicy.blankPoints;
       return {
         questionNumber: key.questionNumber,
         userAnswer: null,
@@ -61,8 +75,13 @@ export function scoreAttempt(
     const acceptedAnswers = parseAcceptedAnswers(correctAnswer);
     const isCorrect = acceptedAnswers.includes(userAnswer);
 
-    if (isCorrect) correctCount += 1;
-    else incorrectCount += 1;
+    if (isCorrect) {
+      correctCount += 1;
+      scoreValue += effectivePolicy.correctPoints;
+    } else {
+      incorrectCount += 1;
+      scoreValue += effectivePolicy.incorrectPoints;
+    }
 
     return {
       questionNumber: key.questionNumber,
@@ -74,7 +93,16 @@ export function scoreAttempt(
 
   const denominator =
     gradableKeys.length -
-    (policy.cancelledMode === "exclude_from_denominator" ? cancelledCount : 0);
+    (effectivePolicy.cancelledMode === "exclude_from_denominator" ? cancelledCount : 0);
+  const scoreMaximum = effectivePolicy.maxScore ?? (denominator * effectivePolicy.correctPoints);
+  const minimumScore = effectivePolicy.minimumScore ?? (
+    effectivePolicy.minimumPercentage !== null && scoreMaximum !== null
+      ? (scoreMaximum * effectivePolicy.minimumPercentage) / 100
+      : null
+  );
+  const approvalStatus = minimumScore === null
+    ? "not_applicable"
+    : scoreValue >= minimumScore ? "approved" : "below_cutoff";
 
   return {
     correctCount,
@@ -82,7 +110,13 @@ export function scoreAttempt(
     blankCount,
     cancelledCount,
     denominator,
-    scorePercentage: denominator > 0 ? Math.round((correctCount / denominator) * 10000) / 100 : 0,
+    scorePercentage: scoreMaximum && scoreMaximum > 0
+      ? Math.round((Math.max(0, scoreValue) / scoreMaximum) * 10000) / 100
+      : 0,
+    scoreValue: Math.round(scoreValue * 100) / 100,
+    scoreMaximum: scoreMaximum === null ? null : Math.round(scoreMaximum * 100) / 100,
+    minimumScore: minimumScore === null ? null : Math.round(minimumScore * 100) / 100,
+    approvalStatus,
     questionResults
   };
 }

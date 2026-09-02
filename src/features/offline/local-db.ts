@@ -22,6 +22,7 @@ import type {
 import { calculateSha256 } from "@/utils/files";
 import { scoreAttempt } from "@/features/scoring/scoring";
 import { buildQuestionAnalysisText, inferQuestionClassification } from "@/features/processing/question-content";
+import { createDefaultNoticeContext } from "@/features/processing/notice-extractor";
 
 const LOCAL_OWNER_KEY = "localOwnerId";
 
@@ -120,6 +121,12 @@ export interface LatestResultBundle {
   questionAnalyses: OfflineQuestionAnalysis[];
 }
 
+export interface ExamDocumentFiles {
+  examFile: OfflineExamFile | null;
+  answerKeyFile: OfflineExamFile | null;
+  noticeFile: OfflineExamFile | null;
+}
+
 export interface PerformanceDataset {
   exams: OfflineExam[];
   results: OfflineExamResult[];
@@ -202,6 +209,23 @@ class ProvaLabDatabase extends Dexie {
     });
 
     this.version(4).stores({
+      exams: "id,userId,status,createdAt,updatedAt,deletedAt,syncStatus",
+      examFiles: "id,examId,userId,fileType,createdAt,syncStatus",
+      examVersions: "id,examId,isSelected,syncStatus",
+      answerKeys: "id,examId,status,syncStatus",
+      answerKeyItems: "id,examId,answerKeyId,questionNumber,status,syncStatus",
+      attempts: "id,examId,userId,status,updatedAt,syncStatus",
+      answers: "id,attemptId,examId,questionNumber,flagged,updatedAt,syncStatus",
+      annotations: "id,attemptId,examId,pageNumber,updatedAt,syncStatus",
+      results: "id,attemptId,examId,userId,createdAt,syncStatus",
+      questionResults: "id,examResultId,attemptId,examId,questionNumber,result,syncStatus",
+      errorNotebookItems: "id,userId,examId,attemptId,questionNumber,status,createdAt,syncStatus",
+      questionAnalyses: "id,examId,questionNumber,discipline,topic,createdAt,syncStatus",
+      syncQueue: "id,entity,entityId,status,createdAt,updatedAt",
+      deviceState: "key"
+    });
+
+    this.version(5).stores({
       exams: "id,userId,status,createdAt,updatedAt,deletedAt,syncStatus",
       examFiles: "id,examId,userId,fileType,createdAt,syncStatus",
       examVersions: "id,examId,isSelected,syncStatus",
@@ -328,7 +352,9 @@ export async function deleteOfflineExam(examId: string) {
 export async function createOfflineExam(input: {
   examFile: File;
   answerKeyFile: File;
+  noticeFile: File;
   metadata: ExamMetadataDraft;
+  noticeContext: NonNullable<Exam["noticeContext"]>;
   answerKeyItems: AnswerKeyItem[];
   questionAnalyses?: QuestionAnalysis[];
   answerKeyStatus?: OfflineAnswerKey["status"];
@@ -351,6 +377,7 @@ export async function createOfflineExam(input: {
     examBoardId: null,
     questionCount: input.metadata.questionCount,
     discursiveQuestionCount: input.metadata.discursiveQuestionCount ?? 0,
+    noticeContext: input.noticeContext,
     status: "ready",
     createdAt: now,
     updatedAt: now,
@@ -377,6 +404,16 @@ export async function createOfflineExam(input: {
     fileType: "answer_key_pdf",
     bucket: "exam-files",
     path: `${userId}/${examId}/answer-key.pdf`,
+    now
+  });
+
+  const noticeFile = await makeOfflineFile({
+    file: input.noticeFile,
+    examId,
+    userId,
+    fileType: "notice_pdf",
+    bucket: "exam-files",
+    path: `${userId}/${examId}/edital.pdf`,
     now
   });
 
@@ -450,7 +487,7 @@ export async function createOfflineExam(input: {
     ],
     async () => {
       await provalabDb.exams.put(exam);
-      await provalabDb.examFiles.bulkPut([examFile, answerKeyFile]);
+      await provalabDb.examFiles.bulkPut([examFile, answerKeyFile, noticeFile]);
       await provalabDb.examVersions.put(version);
       await provalabDb.answerKeys.put(answerKey);
       await provalabDb.answerKeyItems.bulkPut(answerKeyItems);
@@ -459,6 +496,7 @@ export async function createOfflineExam(input: {
       await queueSync("exam", exam.id, exam);
       await queueSync("exam_file", examFile.id, { ...examFile, blob: undefined });
       await queueSync("exam_file", answerKeyFile.id, { ...answerKeyFile, blob: undefined });
+      await queueSync("exam_file", noticeFile.id, { ...noticeFile, blob: undefined });
       await queueSync("exam_version", version.id, version);
       await queueSync("answer_key", answerKey.id, answerKey);
       await Promise.all(answerKeyItems.map((item) => queueSync("answer_key_item", item.id, item)));
@@ -467,7 +505,7 @@ export async function createOfflineExam(input: {
     }
   );
 
-  return { exam, attempt, examFile, answerKeyFile, version, answerKey, answerKeyItems, questionAnalyses };
+  return { exam, attempt, examFile, answerKeyFile, noticeFile, version, answerKey, answerKeyItems, questionAnalyses };
 }
 
 /** Cria a primeira tentativa ao abrir uma prova sincronizada que ainda não possui uma. */
@@ -534,6 +572,15 @@ export async function loadAttemptBundle(examId: string, attemptId: string): Prom
     annotationPages,
     result: result ?? null,
     questionResults
+  };
+}
+
+export async function loadExamDocumentFiles(examId: string): Promise<ExamDocumentFiles> {
+  const files = await provalabDb.examFiles.where("examId").equals(examId).toArray();
+  return {
+    examFile: files.find((file) => file.fileType === "exam_pdf") ?? null,
+    answerKeyFile: files.find((file) => file.fileType === "answer_key_pdf") ?? null,
+    noticeFile: files.find((file) => file.fileType === "notice_pdf") ?? null
   };
 }
 
@@ -825,7 +872,8 @@ export async function finishAttempt(examId: string, attemptId: string) {
 
   const summary = scoreAttempt(
     bundle.answers.filter((answer) => answer.questionNumber <= bundle.exam.questionCount),
-    bundle.answerKeyItems.filter((item) => item.questionNumber <= bundle.exam.questionCount)
+    bundle.answerKeyItems.filter((item) => item.questionNumber <= bundle.exam.questionCount),
+    bundle.exam.noticeContext?.scoreRule
   );
   const resultId = crypto.randomUUID();
   const result: OfflineExamResult = {
@@ -838,6 +886,10 @@ export async function finishAttempt(examId: string, attemptId: string) {
     blankCount: summary.blankCount,
     cancelledCount: summary.cancelledCount,
     scorePercentage: summary.scorePercentage,
+    scoreValue: summary.scoreValue,
+    scoreMaximum: summary.scoreMaximum,
+    minimumScore: summary.minimumScore,
+    approvalStatus: summary.approvalStatus,
     createdAt: now,
     syncStatus: "queued"
   };
@@ -1002,7 +1054,15 @@ export async function seedStandalonePdfAttempt(file: File) {
     createdAt: new Date().toISOString()
   }));
 
-  return createOfflineExam({ examFile: file, answerKeyFile: file, metadata, answerKeyItems: items, answerKeyStatus: "needs_review" });
+  return createOfflineExam({
+    examFile: file,
+    answerKeyFile: file,
+    noticeFile: file,
+    noticeContext: createDefaultNoticeContext(),
+    metadata,
+    answerKeyItems: items,
+    answerKeyStatus: "needs_review"
+  });
 }
 
 async function makeOfflineFile(input: {

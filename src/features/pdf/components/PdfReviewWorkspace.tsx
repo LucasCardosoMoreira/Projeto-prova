@@ -16,6 +16,7 @@ import {
   ZoomOut
 } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button-link";
+import { ExamPdfDownloads } from "@/features/exams/components/ExamPdfDownloads";
 import { Card } from "@/components/ui/card";
 import { PdfPageCanvas } from "@/features/pdf/components/PdfPageCanvas";
 import {
@@ -166,6 +167,7 @@ export function PdfReviewWorkspace({ examId }: { examId: string }) {
         </div>
 
         <div className="flex items-center gap-2">
+          <div className="hidden lg:block"><ExamPdfDownloads examId={examId} compact /></div>
           <button
             className="flex size-11 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100"
             onClick={() => setZoom((value) => Math.max(0.65, value - 0.15))}

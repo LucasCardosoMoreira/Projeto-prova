@@ -6,6 +6,7 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import { ArrowLeft, CheckCircle2, ClipboardList, FileUp, Maximize2, Minimize2, Pause, Save, Timer, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnnotationToolbar } from "@/features/pdf/components/AnnotationToolbar";
+import { ExamPdfDownloads } from "@/features/exams/components/ExamPdfDownloads";
 import { PdfPageCanvas } from "@/features/pdf/components/PdfPageCanvas";
 import { AnswerSheetDrawer } from "@/features/answer-sheet/AnswerSheetDrawer";
 import {
@@ -333,6 +334,7 @@ export function PdfAttemptWorkspace({ examId, attemptId }: { examId: string; att
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
+          <div className="hidden lg:block"><ExamPdfDownloads examId={examId} compact /></div>
           <TopPill icon={<Timer size={18} />} label={formatElapsed(elapsedSeconds)} />
           <TopPill icon={<Save size={18} />} label={saveLabel} success={saveLabel === "Salvo"} />
           <button className="flex size-10 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 sm:size-11" onClick={() => setZoom((value) => Math.max(0.5, value - 0.15))} aria-label="Diminuir zoom do PDF" type="button">

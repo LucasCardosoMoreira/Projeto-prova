@@ -40,7 +40,7 @@ export const PROCESSING_STEPS = [
 export type ProcessingStep = (typeof PROCESSING_STEPS)[number];
 export type ProcessingJobStatus = "queued" | "processing" | "completed" | "failed";
 export type ProcessingJobType = "exam_import" | "answer_key_import" | "classification";
-export type ExamFileType = "exam_pdf" | "answer_key_pdf" | "thumbnail" | "export";
+export type ExamFileType = "exam_pdf" | "answer_key_pdf" | "notice_pdf" | "thumbnail" | "export";
 export type AttemptStatus = "not_started" | "in_progress" | "paused" | "submitted" | "corrected";
 export type AnswerKeyStatus = "draft" | "needs_review" | "confirmed";
 export type AnswerKeyItemStatus = "valid" | "cancelled" | "changed" | "multiple" | "unknown";
@@ -66,12 +66,31 @@ export interface Exam {
   examBoardId: UUID | null;
   questionCount: number;
   discursiveQuestionCount?: number;
+  noticeContext?: NoticeContext;
   status: ExamStatus;
   createdAt: string;
   updatedAt: string;
   startedAt: string | null;
   finishedAt: string | null;
   deletedAt: string | null;
+}
+
+export interface NoticeScoreRule {
+  correctPoints: number;
+  incorrectPoints: number;
+  blankPoints: number;
+  maxScore: number | null;
+  minimumScore: number | null;
+  minimumPercentage: number | null;
+  cancelledMode: "exclude_from_denominator" | "count_as_correct";
+}
+
+export interface NoticeContext {
+  status: "confirmed" | "partial" | "default";
+  summary: string;
+  classificationHints: string[];
+  evidence: string[];
+  scoreRule: NoticeScoreRule;
 }
 
 export interface ExamFile {
@@ -200,6 +219,10 @@ export interface ExamResult {
   blankCount: number;
   cancelledCount: number;
   scorePercentage: number;
+  scoreValue?: number;
+  scoreMaximum?: number | null;
+  minimumScore?: number | null;
+  approvalStatus?: "approved" | "below_cutoff" | "not_applicable";
   createdAt: string;
 }
 

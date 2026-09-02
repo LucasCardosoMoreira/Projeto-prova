@@ -18,17 +18,18 @@ import { ProgressBar } from "@/components/ui/progress";
 import type { AnswerFormat, AnswerKeyItem, ExamMetadataDraft } from "@/types/domain";
 import { importExam } from "@/features/exams/services/exam-import";
 import { processExamFiles, type ProcessedExamPipelineResult } from "@/features/processing/pipeline";
-import { ANSWER_KEY_PDF_MAX_BYTES, EXAM_PDF_MAX_BYTES, formatBytes, validatePdfFileDeep } from "@/utils/files";
+import { ANSWER_KEY_PDF_MAX_BYTES, EXAM_PDF_MAX_BYTES, NOTICE_PDF_MAX_BYTES, formatBytes, validatePdfFileDeep } from "@/utils/files";
 import { cn } from "@/utils/cn";
 
 type Step = 1 | 2 | 3 | 4;
-type FileSlot = "exam" | "answerKey";
+type FileSlot = "exam" | "answerKey" | "notice";
 
 export function NewExamFlow() {
   const router = useRouter();
   const [step, setStep] = useState<Step>(1);
   const [examFile, setExamFile] = useState<File | null>(null);
   const [answerKeyFile, setAnswerKeyFile] = useState<File | null>(null);
+  const [noticeFile, setNoticeFile] = useState<File | null>(null);
   const [metadata, setMetadata] = useState<ExamMetadataDraft | null>(null);
   const [answerKeyItems, setAnswerKeyItems] = useState<AnswerKeyItem[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -40,7 +41,7 @@ export function NewExamFlow() {
   const [answerFormat, setAnswerFormat] = useState<AnswerFormat>("A-E");
   const [pipelineResult, setPipelineResult] = useState<ProcessedExamPipelineResult | null>(null);
 
-  const canAnalyze = Boolean(examFile && answerKeyFile);
+  const canAnalyze = Boolean(examFile && answerKeyFile && noticeFile);
   const progress = step === 1 ? 15 : step === 2 ? 48 : step === 3 ? 78 : 100;
 
   const answerKeyReady = useMemo(() => {
@@ -54,17 +55,19 @@ export function NewExamFlow() {
   function selectFile(slot: FileSlot, file: File | null) {
     setMessage(null);
     if (slot === "exam") setExamFile(file);
-    else setAnswerKeyFile(file);
+    else if (slot === "answerKey") setAnswerKeyFile(file);
+    else setNoticeFile(file);
   }
 
   async function handleAnalyze() {
-    if (!examFile || !answerKeyFile) return;
+    if (!examFile || !answerKeyFile || !noticeFile) return;
 
     const examErrors = await validatePdfFileDeep(examFile, EXAM_PDF_MAX_BYTES);
     const answerErrors = await validatePdfFileDeep(answerKeyFile, ANSWER_KEY_PDF_MAX_BYTES);
+    const noticeErrors = await validatePdfFileDeep(noticeFile, NOTICE_PDF_MAX_BYTES);
 
-    if (examErrors.length || answerErrors.length) {
-      setMessage([...examErrors, ...answerErrors].join(" "));
+    if (examErrors.length || answerErrors.length || noticeErrors.length) {
+      setMessage([...examErrors, ...answerErrors, ...noticeErrors].join(" "));
       return;
     }
 
@@ -76,6 +79,7 @@ export function NewExamFlow() {
       const result: ProcessedExamPipelineResult = await processExamFiles(
         examFile,
         answerKeyFile,
+        noticeFile,
         (_pStep, pct, label) => {
           setAnalysisProgress(pct);
           setAnalysisLabel(label);
@@ -150,7 +154,7 @@ export function NewExamFlow() {
   }
 
   async function finishImport() {
-    if (!examFile || !answerKeyFile || !metadata) return;
+    if (!examFile || !answerKeyFile || !noticeFile || !metadata || !pipelineResult) return;
 
     if (structuralValidation && !structuralValidation.canProceed) {
       setMessage("A estrutura da prova ainda não atingiu segurança suficiente para iniciar. Reenvie os PDFs em versão pesquisável.");
@@ -169,10 +173,12 @@ export function NewExamFlow() {
       const result = await importExam({
         examFile,
         answerKeyFile,
+        noticeFile,
         answerKeyItems,
         questionCount: metadata.questionCount,
         metadata,
-        questionAnalyses: pipelineResult?.questionAnalyses
+        noticeContext: pipelineResult.noticeContext,
+        questionAnalyses: pipelineResult.questionAnalyses
       });
 
       if (result.warning) setMessage(result.warning);
@@ -194,7 +200,7 @@ export function NewExamFlow() {
         <div>
           <h1 className="text-4xl font-bold">Nova prova</h1>
           <p className="mt-2 text-lg text-slate-600">
-            Importe o PDF da prova e o gabarito oficial. O sistema extrairá automaticamente a banca, cargo, questões e respostas.
+            Envie a prova, o gabarito oficial e o edital. O edital orienta a leitura dos conteúdos e o cálculo da nota.
           </p>
         </div>
         <span className="inline-flex min-h-12 items-center gap-2 rounded-full bg-green-50 px-5 text-sm font-semibold text-success">
@@ -223,7 +229,7 @@ export function NewExamFlow() {
       {/* ETAPA 1: Upload dos PDFs */}
       {step === 1 && !analyzing && (
         <>
-          <section className="grid gap-6 lg:grid-cols-2">
+          <section className="grid gap-6 lg:grid-cols-3">
             <UploadSlot
               title="PDF da prova"
               description="Caderno original de questões da banca"
@@ -237,6 +243,13 @@ export function NewExamFlow() {
               limit={ANSWER_KEY_PDF_MAX_BYTES}
               file={answerKeyFile}
               onFile={(file) => selectFile("answerKey", file)}
+            />
+            <UploadSlot
+              title="PDF do edital"
+              description="Edital do cargo e suas regras de pontuação"
+              limit={NOTICE_PDF_MAX_BYTES}
+              file={noticeFile}
+              onFile={(file) => selectFile("notice", file)}
             />
           </section>
           <div className="flex justify-end border-t border-border pt-6">
@@ -392,6 +405,16 @@ export function NewExamFlow() {
                 </div>
               </div>
             </div>
+
+            <div className="mt-6 rounded-lg border border-primary/20 bg-primary-50 p-4">
+              <p className="font-bold text-slate-900">Leitura do edital</p>
+              <p className="mt-1 text-sm leading-6 text-slate-700">{pipelineResult?.noticeContext.summary}</p>
+              {pipelineResult?.noticeContext.evidence.length ? (
+                <p className="mt-3 text-xs font-medium text-slate-600">Trecho localizado: {pipelineResult.noticeContext.evidence[0]}</p>
+              ) : (
+                <p className="mt-3 text-xs font-medium text-orange-800">Nenhuma regra de pontuação inequívoca foi localizada; a prova usará o padrão de 1 ponto por acerto.</p>
+              )}
+            </div>
           </Card>
 
           {/* Resumo lateral */}
@@ -536,6 +559,10 @@ export function NewExamFlow() {
               <Summary
                 label="Pendências de leitura"
                 value={String(answerKeyItems.filter((item) => item.status === "unknown").length)}
+              />
+              <Summary
+                label="Regra de nota"
+                value={pipelineResult?.noticeContext.status === "confirmed" ? "Confirmada" : pipelineResult?.noticeContext.status === "partial" ? "Parcial" : "Padrão"}
               />
             </dl>
           </Card>

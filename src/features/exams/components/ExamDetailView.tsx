@@ -6,6 +6,7 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Card } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/progress";
 import { StartExamButton } from "@/features/exams/components/StartExamButton";
+import { ExamPdfDownloads } from "@/features/exams/components/ExamPdfDownloads";
 import { loadLocalExamSummaries, type ExamSummary } from "@/features/offline/local-db";
 import { synchronizeCloudState } from "@/features/offline/sync-queue";
 import type { ExamStatus } from "@/types/domain";
@@ -82,17 +83,20 @@ export function ExamDetailView({ examId }: { examId: string }) {
             ) : null}
           </div>
 
-          {summary.result ? (
-            <ButtonLink href={`/exams/${summary.exam.id}/result`} icon={<BarChart3 size={18} />}>Abrir relatório</ButtonLink>
-          ) : summary.attempt ? (
-            <ButtonLink href={`/exams/${summary.exam.id}/attempt/${summary.attempt.id}`} icon={<ArrowRight size={18} />}>Continuar resolução</ButtonLink>
-          ) : (
-            <StartExamButton
-              examId={summary.exam.id}
-              label="Iniciar resolução"
-              discursiveQuestionCount={summary.exam.discursiveQuestionCount ?? 0}
-            />
-          )}
+          <div className="flex flex-col items-stretch gap-2 sm:items-end">
+            <ExamPdfDownloads examId={summary.exam.id} />
+            {summary.result ? (
+              <ButtonLink href={`/exams/${summary.exam.id}/result`} icon={<BarChart3 size={18} />}>Abrir relatório</ButtonLink>
+            ) : summary.attempt ? (
+              <ButtonLink href={`/exams/${summary.exam.id}/attempt/${summary.attempt.id}`} icon={<ArrowRight size={18} />}>Continuar resolução</ButtonLink>
+            ) : (
+              <StartExamButton
+                examId={summary.exam.id}
+                label="Iniciar resolução"
+                discursiveQuestionCount={summary.exam.discursiveQuestionCount ?? 0}
+              />
+            )}
+          </div>
         </div>
       </Card>
 

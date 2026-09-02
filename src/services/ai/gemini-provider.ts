@@ -187,7 +187,7 @@ ${input.text}`;
     return JSON.parse(rawJson);
   }
 
-  async classifyQuestionsBatch(input: { questions: Array<{ number: number; text: string }> }): Promise<
+  async classifyQuestionsBatch(input: { questions: Array<{ number: number; text: string }>; curriculumContext?: string }): Promise<
     Array<{
       questionNumber: number;
       discipline: string;
@@ -199,7 +199,8 @@ ${input.text}`;
     const prompt = `Atue como especialista na taxonomia de conteúdos de concursos públicos brasileiros. Classifique cada questão pela MATÉRIA efetivamente cobrada, pelo ASSUNTO central necessário para resolvê-la e por um SUBASSUNTO objetivo quando houver.
 Cada item já foi isolado e contém, quando disponíveis, as seções "Texto associado", "Enunciado" e alternativas A-E. Analise enunciado e alternativas em conjunto. Ignore cabeçalhos, nome do órgão, banca, número da página, rodapés e referências editoriais. Nunca transfira texto, matéria ou assunto de uma questão para outra.
 Devolva exatamente um resultado para cada questionNumber recebido, mantendo os mesmos números e sem duplicatas. Use uma taxonomia curricular específica e consistente. Exemplos: "Língua Portuguesa" / "Interpretação de Texto"; "Administração Geral" / "Planejamento Estratégico" / "Matriz SWOT"; "Administração Financeira e Orçamentária" / "Créditos Adicionais"; "Direito Penal" / "Crimes contra a Administração Pública"; "Gestão de Projetos" / "Scrum"; "Banco de Dados" / "SQL". Não use "Outros", "Conhecimentos Gerais", "Conteúdo a confirmar" ou "Em classificação" quando o tema puder ser reconhecido.
-O caractere "�" pode substituir um acento; use o contexto para reconhecer o texto, sem inventar conteúdo ausente.
+O caractere "�" pode substituir um acento; use o contexto para reconhecer o texto, sem inventar conteúdo ausente. O contexto curricular do edital serve somente para desambiguar a taxonomia; nunca atribua um assunto que não esteja sustentado pelo enunciado.
+Contexto curricular do edital: ${input.curriculumContext || "não informado"}
 Retorne estritamente um array JSON:
 [
   {

@@ -31,7 +31,7 @@ export interface AIProvider {
     subtopic: string | null;
     confidence: number;
   }>;
-  classifyQuestionsBatch(input: { questions: Array<{ number: number; text: string }> }): Promise<QuestionClassification[]>;
+  classifyQuestionsBatch(input: { questions: Array<{ number: number; text: string }>; curriculumContext?: string }): Promise<QuestionClassification[]>;
   generateQuestionExplanation(input: {
     questionText: string;
     correctAnswer: string;

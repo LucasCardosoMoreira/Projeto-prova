@@ -1,9 +1,10 @@
 "use client";
 
-import type { AnswerKeyItem, QuestionAnalysis } from "@/types/domain";
+import type { AnswerKeyItem, NoticeContext, QuestionAnalysis } from "@/types/domain";
 import {
   ANSWER_KEY_PDF_MAX_BYTES,
   EXAM_PDF_MAX_BYTES,
+  NOTICE_PDF_MAX_BYTES,
   validatePdfFileDeep
 } from "@/utils/files";
 import { createOfflineExam } from "@/features/offline/local-db";
@@ -20,6 +21,8 @@ export interface ExamImportResult {
 export async function importExam(input: {
   examFile: File;
   answerKeyFile: File;
+  noticeFile: File;
+  noticeContext: NoticeContext;
   answerKeyItems: AnswerKeyItem[];
   questionAnalyses?: QuestionAnalysis[];
   questionCount: number;
@@ -27,9 +30,10 @@ export async function importExam(input: {
 }) {
   const examErrors = await validatePdfFileDeep(input.examFile, EXAM_PDF_MAX_BYTES);
   const answerKeyErrors = await validatePdfFileDeep(input.answerKeyFile, ANSWER_KEY_PDF_MAX_BYTES);
+  const noticeErrors = await validatePdfFileDeep(input.noticeFile, NOTICE_PDF_MAX_BYTES);
 
-  if (examErrors.length > 0 || answerKeyErrors.length > 0) {
-    throw new Error([...examErrors, ...answerKeyErrors].join(" "));
+  if (examErrors.length > 0 || answerKeyErrors.length > 0 || noticeErrors.length > 0) {
+    throw new Error([...examErrors, ...answerKeyErrors, ...noticeErrors].join(" "));
   }
 
   const metadata = {
@@ -40,6 +44,8 @@ export async function importExam(input: {
   const local = await createOfflineExam({
     examFile: input.examFile,
     answerKeyFile: input.answerKeyFile,
+    noticeFile: input.noticeFile,
+    noticeContext: input.noticeContext,
     metadata,
     answerKeyItems: input.answerKeyItems,
     questionAnalyses: input.questionAnalyses
@@ -48,6 +54,7 @@ export async function importExam(input: {
   const syncResult = await syncImportedExamToSupabase({
     examFile: input.examFile,
     answerKeyFile: input.answerKeyFile,
+    noticeFile: input.noticeFile,
     local
   });
 
@@ -62,6 +69,7 @@ export async function importExam(input: {
 async function syncImportedExamToSupabase(input: {
   examFile: File;
   answerKeyFile: File;
+  noticeFile: File;
   local: Awaited<ReturnType<typeof createOfflineExam>>;
 }) {
   const supabase = createSupabaseBrowserClient();
@@ -87,6 +95,7 @@ async function syncImportedExamToSupabase(input: {
 
   const examPath = `${user.id}/${input.local.exam.id}/exam.pdf`;
   const answerKeyPath = `${user.id}/${input.local.exam.id}/answer-key.pdf`;
+  const noticePath = `${user.id}/${input.local.exam.id}/edital.pdf`;
 
   const { error: examInsertError } = await supabase.from("exams").insert({
     id: input.local.exam.id,
@@ -98,6 +107,7 @@ async function syncImportedExamToSupabase(input: {
     year: input.local.exam.year,
     question_count: input.local.exam.questionCount,
     discursive_question_count: input.local.exam.discursiveQuestionCount ?? 0,
+    notice_context: input.local.exam.noticeContext,
     status: "uploading",
     started_at: input.local.exam.startedAt
   });
@@ -115,6 +125,12 @@ async function syncImportedExamToSupabase(input: {
     upsert: false
   });
   if (answerKeyUpload.error) return failedSync(answerKeyUpload.error.message);
+
+  const noticeUpload = await supabase.storage.from("exam-files").upload(noticePath, input.noticeFile, {
+    contentType: "application/pdf",
+    upsert: false
+  });
+  if (noticeUpload.error) return failedSync(noticeUpload.error.message);
 
   const { error: filesError } = await supabase.from("exam_files").insert([
     {
@@ -140,6 +156,18 @@ async function syncImportedExamToSupabase(input: {
       mime_type: input.local.answerKeyFile.mimeType,
       size_bytes: input.local.answerKeyFile.sizeBytes,
       checksum: input.local.answerKeyFile.checksum
+    },
+    {
+      id: input.local.noticeFile.id,
+      exam_id: input.local.exam.id,
+      user_id: user.id,
+      file_type: "notice_pdf",
+      storage_bucket: "exam-files",
+      storage_path: noticePath,
+      original_name: input.local.noticeFile.originalName,
+      mime_type: input.local.noticeFile.mimeType,
+      size_bytes: input.local.noticeFile.sizeBytes,
+      checksum: input.local.noticeFile.checksum
     }
   ]);
   if (filesError) return failedSync(filesError.message);

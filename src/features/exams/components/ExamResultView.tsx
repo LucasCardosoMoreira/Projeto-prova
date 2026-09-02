@@ -35,6 +35,7 @@ import {
   structureQuestionContent
 } from "@/features/processing/question-content";
 import { cn } from "@/utils/cn";
+import { ExamPdfDownloads } from "@/features/exams/components/ExamPdfDownloads";
 
 type ExamResultViewProps = {
   examId: string;
@@ -192,6 +193,7 @@ export function ExamResultView({ examId }: ExamResultViewProps) {
             fileName: `${loaded.exam.title}.pdf`,
             questionCount: loaded.exam.questionCount,
             positionHint: loaded.exam.positionName,
+            classificationContext: [loaded.exam.noticeContext?.summary, ...(loaded.exam.noticeContext?.classificationHints ?? [])].filter(Boolean).join(" | "),
             questions: pendingClassifications.map((question) => ({
               number: question.questionNumber,
               text: buildQuestionAnalysisText(question.textContent)
@@ -328,6 +330,7 @@ export function ExamResultView({ examId }: ExamResultViewProps) {
           </p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
+          <ExamPdfDownloads examId={exam.id} />
           <Button variant="secondary" onClick={() => router.push("/dashboard")}>Voltar para inicio</Button>
           <Button onClick={() => router.push(`/exams/${exam.id}/review`)}>
             <RotateCcw className="mr-2 h-4 w-4" /> Revisar no PDF
@@ -353,6 +356,24 @@ export function ExamResultView({ examId }: ExamResultViewProps) {
           <ResultMetric icon={<TriangleAlert className="h-6 w-6 text-warning" />} label="Anuladas" value={result.cancelledCount} />
         </div>
       </section>
+
+      <Card className="p-5 sm:p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-semibold text-slate-600">Nota calculada pelas regras do edital</p>
+            <p className="mt-1 text-3xl font-bold text-slate-900">
+              {formatScore(result.scoreValue ?? result.correctCount)}{result.scoreMaximum !== null && result.scoreMaximum !== undefined ? ` / ${formatScore(result.scoreMaximum)}` : ""}
+            </p>
+          </div>
+          {result.minimumScore !== null && result.minimumScore !== undefined ? (
+            <div className={cn("rounded-md border px-4 py-3 text-sm font-semibold", result.approvalStatus === "approved" ? "border-green-200 bg-green-50 text-success" : "border-orange-200 bg-orange-50 text-orange-900")}>
+              {result.approvalStatus === "approved" ? "Nota mínima atingida" : "Nota mínima não atingida"}: {formatScore(result.minimumScore)}
+            </div>
+          ) : (
+            <p className="max-w-xl text-sm leading-6 text-slate-600">O edital não informou uma nota mínima inequívoca para esta etapa. O resultado objetivo continua disponível acima.</p>
+          )}
+        </div>
+      </Card>
 
       <Card className="p-5 sm:p-6">
         <div className="flex flex-col gap-2 border-b border-border pb-5 sm:flex-row sm:items-center sm:justify-between">
@@ -556,6 +577,10 @@ function ResultMetric({ icon, label, value }: { icon: ReactNode; label: string; 
       <p className="mt-6 text-4xl font-bold">{value}</p>
     </Card>
   );
+}
+
+function formatScore(value: number) {
+  return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value);
 }
 
 function QuestionFact({ label, value }: { label: string; value: string }) {
